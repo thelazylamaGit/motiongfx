@@ -1,0 +1,11 @@
+{
+  // Separate target dir so rust-analyzer's checks and terminal builds with
+  // different flags don't invalidate each other's cache.
+  "rust-analyzer.cargo.targetDir": true,
+  // Analyse crates lazily instead of indexing every dependency at startup.
+  "rust-analyzer.cachePriming.enable": false,
+  // Check only the package being edited on save.
+  "rust-analyzer.check.workspace": false,
+  // Keep fewer parsed files cached.
+  "rust-analyzer.lru.capacity": 64
+}
