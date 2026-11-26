@@ -45,7 +45,7 @@ the start of a larger editor and may grow its own playback model; it depends
 on the player crate, never the other way round, so editor work costs the
 player nothing.
 | [`motiongfx_scene`](../crates/motiongfx_scene/README.md) | Serializable scene/timeline documents, named registries and compilation into core actions. Distinct from live `motiongfx_authoring::Scene<M>`; not currently a dependency of native authoring. |
-| [`bevy_motiongfx`](../crates/bevy_motiongfx/README.md) | Separate Bevy integration. The Vello/Winit authoring path does not require Bevy. |
+| [`bevy_motiongfx`](../crates/bevy_motiongfx/README.md) | Separate Bevy integration, currently excluded from the workspace (with `bevy_examples`) so tooling does not load Bevy. The Vello/Winit authoring path does not require Bevy. |
 | [`velyst_motiongfx`](../crates/velyst_motiongfx/README.md) | Existing Bevy/Velyst/Typst integration, currently excluded from the workspace pending dependency compatibility. Not yet the text implementation for this Vello host. |
 
 The shared-scene/model/renderer separation is implemented. See

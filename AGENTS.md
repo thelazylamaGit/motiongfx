@@ -74,8 +74,8 @@ duplicating them.
 ## Verification
 
 Build and test only the crates below. Never run workspace-wide commands
-(`--workspace`), which build `bevy_motiongfx` and other Bevy crates that are
-slow and outside this work.
+(`--workspace`). The Bevy crates (`bevy_motiongfx`, `bevy_examples`) are
+excluded from the workspace and are outside this work.
 
 ```sh
 P="-p motiongfx_text -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p vello_motiongfx -p vello_winit_motiongfx -p vello_winit_example -p zgui_editor"
