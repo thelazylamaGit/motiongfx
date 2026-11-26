@@ -85,17 +85,22 @@ sound plays.
 ## Dependency on the zgui fork
 
 This crate uses a local checkout of zgui at `../../zgui` (next to the
-`voxell` folder), on a fork branch that adds, beyond upstream:
+`voxell` folder), on the fork branch `motiongfx`: upstream `main`
+plus
 
-- zgui PR #54, which moves zgui to wgpu 30 and Vello 0.11 so it shares one
-  wgpu with MotionGfx;
-- `SurfaceRenderer::extra_usage`, so Vello's compute pass can write the
-  surface texture directly (`STORAGE_BINDING`);
-- `SurfaceRenderer::needs_render`, so a seek while paused redraws the
-  preview without rendering on every refresh;
-- Vulkan before DX12 on Windows. wgpu's DX12 backend compiles shaders with
-  FXC, which took about 5 s to create the Vello renderer here, against 20 ms
-  on Vulkan with a warm driver cache.
+- `SurfaceRenderer::usage` (zgui PR #55), so the surface texture can be
+  written from a compute pass (`STORAGE_BINDING`);
+- `SurfaceInvalidator` (zgui PR #56), which the clock uses to have the
+  preview drawn again when the time changes, and only then;
+- `SurfaceRenderCx::render_vello`, which draws the preview with the Vello
+  renderer zgui already keeps for its device instead of a second one:
+  Vello's shaders compile once, in parallel, and its fixed GPU buffers are
+  held once;
+- a timer that keeps frames coming while Windows runs its modal move and
+  size loops (holding a caption button still pauses drawing);
+- Vulkan before DX12 on Windows, because wgpu's DX12 backend compiles
+  shaders with the slow FXC compiler. See
+  [startup](../../docs/architecture.md#preview-startup).
 
 Every workspace build resolves this path, so the checkout has to exist; switch
 the workspace entries to a git dependency on the fork before sharing the repo.

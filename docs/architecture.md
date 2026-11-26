@@ -168,6 +168,37 @@ selection changes. Explicit tween timing/easing conflict with spring timing;
 mixing them panics at the call site, without adding playback checks.
 Per-property spring helpers and explicit field-selector closures are unnecessary.
 
+## Preview startup
+
+Both hosts spend most of their startup building Vello's ~30 compute
+pipelines. Measured on this Windows machine with the `sorting` example,
+release build, three runs each (November 2026):
+
+| | DX12, one thread | DX12, Vello's default threads | Vulkan (warm), one thread | Vulkan (warm), default threads |
+| --- | --- | --- | --- | --- |
+| Winit player: `vello::Renderer::new` | 3.6–4.5 s | 1.42–1.50 s | 17 ms | 6.5–7.8 ms |
+| Editor: first preview frame | 5.5–6.8 s | 3.4–3.5 s | 0.37 s | 0.37 s |
+
+The editor's "one thread" column is its own second Vello renderer; the
+other column is zgui's shared renderer, which uses Vello's default threads.
+A cold Vulkan driver cache added about 0.8 s to the first run.
+
+DX12 is slow because wgpu's DX12 backend compiles each shader with FXC, the
+compiler every Windows machine has; DXC is much faster but is a separate
+`dxcompiler.dll`. Vulkan drivers cache compiled pipelines between runs. So:
+
+- both hosts let Vello compile its pipelines on several threads
+  (`num_init_threads: None`, Vello's default);
+- the editor draws its preview through `SurfaceRenderCx::render_vello`, which
+  uses the Vello renderer zgui keeps for each device rather than a second
+  one, so Vello compiles once per device and its fixed buffers exist once;
+- the zgui fork tries Vulkan before DX12 on Windows.
+
+The editor's remaining DX12 time before the first frame, about 2 s, is
+spent before the preview first renders: zgui opening its window and device
+and preparing its own pipelines. It hasn't been broken down further. Precompiled shaders (wgpu's passthrough shaders) would avoid FXC but
+don't yet support bind groups on DX12, which Vello's shaders rely on.
+
 ## Signals and computed values: current contract
 
 ```rust

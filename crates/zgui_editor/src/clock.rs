@@ -34,6 +34,8 @@ pub(crate) struct Clock {
     pub(crate) speed: RwSignal<f64, LocalStorage>,
     /// What the preview draws.
     wanted: Rc<Cell<Duration>>,
+    /// Asks the preview to draw again when `wanted` changes.
+    redraw: SurfaceInvalidator,
     timers: Timers,
     /// The pending frame callback while playing.
     frame: Rc<RefCell<Option<FrameHandle>>>,
@@ -103,6 +105,7 @@ impl Clock {
             state: RwSignal::new_local(start),
             speed: RwSignal::new_local(1.0),
             wanted: Rc::new(Cell::new(start.time)),
+            redraw: SurfaceInvalidator::new(),
             timers: Timers::current()
                 .expect("the editor is built in a window"),
             frame: Rc::new(RefCell::new(None)),
@@ -123,6 +126,12 @@ impl Clock {
     /// The time the preview should draw, shared with it.
     pub(crate) fn wanted(&self) -> Rc<Cell<Duration>> {
         Rc::clone(&self.wanted)
+    }
+
+    /// What the clock asks the preview to draw again with, each time the
+    /// time it shows changes.
+    pub(crate) fn redraw(&self) -> &SurfaceInvalidator {
+        &self.redraw
     }
 
     /// Apply a control's change, then publish the new state.
@@ -196,7 +205,9 @@ impl Clock {
 
     /// Show `state`, and keep frames coming only while time moves.
     fn publish(&self, state: PlaybackState) {
-        self.wanted.set(state.time);
+        if self.wanted.replace(state.time) != state.time {
+            self.redraw.invalidate();
+        }
         self.state.set(state);
         if state.playing {
             let clock = self.clone();

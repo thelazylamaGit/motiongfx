@@ -18,7 +18,6 @@
 //! For custom drawing without a compiled scene, implement [`VelloDemo`]
 //! and run it with [`VelloWinitApp`].
 #![warn(missing_docs)]
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vello::kurbo::Size;
@@ -499,7 +498,9 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
                         use_cpu: false,
                         antialiasing_support:
                             vello::AaSupport::area_only(),
-                        num_init_threads: NonZeroUsize::new(1),
+                        // Vello's own choice of threads, so its pipelines
+                        // compile side by side.
+                        num_init_threads: None,
                         pipeline_cache: None,
                     },
                 )

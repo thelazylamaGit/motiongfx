@@ -70,7 +70,7 @@ pub(crate) fn editor(setup: Setup) -> impl IntoView {
     let sound = Sound::new(status, &clock);
     let surface = zgui::elements::surface()
         .class("preview")
-        .renderer(preview)
+        .renderer_with_invalidator(preview, clock.redraw())
         .into_view();
     view! {
         EditorTheme(scheme = setup.color_scheme) {
