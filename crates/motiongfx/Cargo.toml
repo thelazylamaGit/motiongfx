@@ -26,6 +26,10 @@ criterion = { version = "0.8", features = ["html_reports"] }
 name = "action_storage"
 harness = false
 
+[[bench]]
+name = "sampling"
+harness = false
+
 [lints]
 workspace = true
 
