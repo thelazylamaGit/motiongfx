@@ -1,6 +1,6 @@
 # Vello / Winit examples
 
-`moving_square`, `insertion_sort`, `sorting`, `commit_graph`, `camera_zoom`, `sine_unit_circle`, `lissajous`, `simulations`
+`moving_square`, `insertion_sort`, `sorting`, `sorting_counts`, `commit_graph`, `camera_zoom`, `sine_unit_circle`, `lissajous`, `simulations`
 and `bezier_explainer` / `radius_area` use the plain native
 authoring API: each builds a list of animations and passes it to
 `scene.compile`. The other comparison scenes retain the low-level MotionGfx API.
@@ -15,6 +15,7 @@ scrubbing controls from `vello_winit_motiongfx`:
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
 | `insertion_sort` | Canvas Commons sorting | Procedural creation, nested position targets, moving text labels, discrete pass captions |
 | `sorting` | Sorting visualizer | Coloured bars; ten sorting algorithms run at build time, animating each compare, swap and buffer move as it happens, with signal-driven highlights |
+| `sorting_counts` | Sorting visualizer, varied sizes | The same sorts with 24 to 1024 bars each; beats and notes scale with the count, and bars split or join between counts |
 | `insertion_sort_low_level` | Previous annotated version | Same sorting choreography using raw MotionGfx and Vello calls |
 | `commit_graph` | Canvas Commons commit graph | A reusable circle/ring component, path reveal, staggered back easing, ordinary ring scale/opacity tracks |
 | `moving_square` | Manim `MovingAround` | Typed property handles, sequential translation, fill interpolation, relative scale, and rotation |
@@ -35,6 +36,7 @@ cargo run -p vello_winit_example --example radius_area
 cargo run -p vello_winit_example --example text_animation
 cargo run -p vello_winit_example --example simulations
 cargo run -p vello_winit_example --example sorting
+cargo run -p vello_winit_example --example sorting_counts
 ```
 
 With the `zgui` feature, the examples that open `Window` run in the
@@ -166,6 +168,21 @@ faster than notes end, so several overlap; each is its own voice. The
 interruption cuts the fade but never the note. The final left-to-right sweep
 climbs the scale. The notes use a fundsp sine synth. Sound plays while time
 moves forwards and stops on a pause or seek (`Window::audio()`).
+
+The **sorting_counts** example runs the same algorithms with a bar count
+each (`SORTS`): a few dozen bars for the quadratic sorts, up to 1024 for the
+fast ones, rising, falling and staying the same between sorts. Beats are
+spaced so a sort lasts about `sort_time(n)` (longer for more bars, at most
+23 s, never more than 20 ms apart), and notes are thinned to at most one
+beat's worth per 20 ms, so large sorts sound no busier than small ones. The
+sweep takes about a second whatever the count.
+
+Between sorts the count changes the way a histogram is re-binned: with
+more bars, each bar splits into strips that exactly cover it and then ease
+apart into the new bars; with fewer, neighbouring bars ease together into
+the bar they become. A sorted row of any count is the same rainbow, so each
+part of the row keeps its colour throughout. Each algorithm's section
+starts with a marker named after it.
 
 Run from the workspace root:
 
