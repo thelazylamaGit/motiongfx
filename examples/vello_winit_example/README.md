@@ -184,6 +184,15 @@ the bar they become. A sorted row of any count is the same rainbow, so each
 part of the row keeps its colour throughout. Each algorithm's section
 starts with a marker named after it.
 
+Every bar is still an ordinary rectangle with its own animations, so its
+cost grows with the total number of bars and changes. It is the starting
+point and the measuring stick for [large scenes](../../docs/large-scenes.md).
+The `sorting` bench builds, samples and encodes both sorting examples:
+
+```sh
+./scripts/bench.ps1 -p vello_winit_example --bench sorting -- --save-baseline before
+```
+
 Run from the workspace root:
 
 ```sh

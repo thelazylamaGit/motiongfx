@@ -531,6 +531,12 @@ automatically faster. No automatic effects/subscriptions or partial redraw
 system is currently promised. Adding arbitrary side effects would also require
 a lifecycle/seeking policy, not just another signal constructor.
 
+### Large scenes
+
+Batches of shapes, template streams for many events, an instanced shape
+renderer, and the two core sampling and storage changes they rely on are
+proposed in [large-scenes.md](large-scenes.md). Not implemented.
+
 ### Scripting, hot reload and documents
 
 Future language adapters should reuse core timeline operations and graphics
