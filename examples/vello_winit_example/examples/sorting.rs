@@ -554,7 +554,7 @@ impl Sorter for Bars<'_> {
 }
 
 /// Builds the scene, playing each lit bar's note on `instrument`.
-fn build_animation(instrument: &Instrument) -> CompiledScene {
+pub fn build_animation(instrument: &Instrument) -> CompiledScene {
     let mut scene = Scene::new();
     scene.set_background(Color::from_rgb8(12, 15, 23));
     // Every move uses these unless it says otherwise. Ease-out starts at
@@ -609,7 +609,7 @@ fn build_animation(instrument: &Instrument) -> CompiledScene {
 /// A soft sine: a quick attack, then it settles to 40% while held and
 /// fades over 100 ms once released. Scaled down because many notes
 /// overlap.
-fn sine_instrument() -> Instrument {
+pub fn sine_instrument() -> Instrument {
     Instrument::synth(|hz| {
         VOLUME * (sine_hz(hz) * adsr_live(0.005, 0.05, 0.4, 0.1))
     })

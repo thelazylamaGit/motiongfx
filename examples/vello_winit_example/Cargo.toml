@@ -22,5 +22,12 @@ vello = { workspace = true }
 winit = { workspace = true }
 pollster = { workspace = true }
 
+[dev-dependencies]
+criterion = { version = "0.8", features = ["html_reports"] }
+
+[[bench]]
+name = "sorting"
+harness = false
+
 [lints]
 workspace = true

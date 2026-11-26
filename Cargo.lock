@@ -7627,6 +7627,7 @@ dependencies = [
 name = "vello_winit_example"
 version = "0.5.0"
 dependencies = [
+ "criterion",
  "motiongfx",
  "motiongfx_2d",
  "motiongfx_audio",
