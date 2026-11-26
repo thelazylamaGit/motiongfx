@@ -135,13 +135,15 @@ insertion, comb, quick, bitonic, MSD radix, merge, counting and LSD radix
 sort), reshuffling between them; the title names the current algorithm. Bar
 hue follows height, so the sorted bars form a rainbow.
 
-Each sort is ordinary Rust that works on `Bars`: `less` compares two values,
-`swap` exchanges two slots, `read` reads a value as a key (for the radix and
-counting sorts) and `move_value` moves a value to or from a scratch buffer as
-long as the main row. The algorithms read like their textbook versions and
-know nothing about animation; each `Bars` method animates what it does as it
-does it, as a Motion Canvas or Manim scene would. To add an algorithm, write
-a `fn(&mut Bars)` and list it in `ALGORITHMS`.
+Each sort is ordinary Rust that works through the `Sorter` trait: `less`
+compares two values, `swap` exchanges two slots, `read` reads a value as a
+key (for the radix and counting sorts) and `move_value` moves a value to or
+from a scratch buffer as long as the main row. The algorithms live in
+`examples/support/sorts.rs`, shared by both sorting examples. They read like
+their textbook versions and know nothing about animation; the example's
+`Bars` implements `Sorter` and animates what each call does as it does it, as
+a Motion Canvas or Manim scene would. To add an algorithm, write a
+`fn(&mut dyn Sorter)` in `sorts.rs` and list it in `ALGORITHMS`.
 
 A comparison or read starts a beat, and the swap or move it decides happens
 in the same beat. Compared and read bars light up: each bar's fill is a
