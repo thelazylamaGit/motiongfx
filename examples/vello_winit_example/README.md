@@ -132,35 +132,36 @@ version retains the legacy immediate lettering and remains as
 The **sorting** example shuffles `BAR_COUNT` (64) bars with a seeded
 generator, then sorts them with ten algorithms in turn (bubble, selection,
 insertion, comb, quick, bitonic, MSD radix, merge, counting and LSD radix
-sort), reshuffling between them; the title names the current algorithm. Bar
+sort), reshuffling before each; the title names the current algorithm. Bar
 hue follows height, so the sorted bars form a rainbow.
 
 Each sort is ordinary Rust, at the end of the file, that works through
 `Bars`: `less` compares two values, `swap` exchanges two slots, `read` reads
 a value as a key (for the radix and counting sorts) and `move_value` moves a
 value to or from a scratch buffer as long as the main row. The algorithms
-read like their textbook versions and know nothing about animation; each
-`Bars` method animates what it does as it does it, as a Motion Canvas or
-Manim scene would. To add an algorithm, write a `fn(&mut Bars)` and list it
-in `ALGORITHMS`.
+read like their textbook versions and know nothing about animation. To add
+one, write a `fn(&mut Bars)` and list it in `ALGORITHMS`, saying whether it
+uses the buffer.
 
-A comparison or read starts a beat, and the swap or move it decides happens
-in the same beat. Compared and read bars light up: each bar's fill is a
-`computed!` mix of its `color` signal and a `glow` signal, so a flash only
-animates `glow` and never collides with a change of colour. `SWAP_STYLE`
-chooses whether swapped bars slide or exchange heights, and `BUFFER_STYLE`
-whether the buffer is drawn as a second row (opened by a sort's first move,
-shrinking the main row) or hidden, in which case a value moved back
-overwrites the bar in its slot. Beats start `BEAT` (20 ms) apart, so a sort
-that does more work takes longer. Bars are anchored at their bottom edge, so
-a bar's position depends only on its slot and a change of value only
-animates its height and colour. Moves take `MOVE_TIME` without holding up
-the next beat, and each beat is marked `.interrupt()`, so a bar lit again
-mid-fade lights up from there and a bar moved again mid-slide turns towards
-its new place from wherever it is.
+A sort plays as a list of steps, `STEP` (20 ms) apart: `flow(STEP, steps)`,
+like Motion Canvas's `sequence` or Manim's `LaggedStart`. Each `Bars`
+method adds the step it shows. Compared and read bars light up; swapped bars
+slide to each other's slots; moved bars drop into the buffer row below the
+main one, or back. A swap or move shows in the same step as the comparison
+or read that decided it: `Bars` holds a comparison back until the next call,
+and a swap or move joins it. Sorts that use the buffer open its row before
+they start (shrinking the main row) and close it when they finish.
+
+Bar `v` always shows value `v`, so a value also names its bar. Bars are
+anchored at their bottom edge, so a bar's position depends only on its slot.
+A bar's fill is its colour mixed towards white by a `glow` signal, and a
+flash animates `glow`. Slides and flashes are marked `.interrupt()` and
+don't hold up the next step, so a bar lit again mid-fade lights up from
+there and a bar moved again mid-slide turns towards its new place from
+wherever it is.
 
 Each lit bar also plays a note (`motiongfx_audio`) whose pitch follows its
-height on a three-octave pentatonic scale, held for `NOTE_TIME`. Beats come
+height on a three-octave pentatonic scale, held for `NOTE_TIME`. Steps come
 faster than notes end, so several overlap; each is its own voice. The
 interruption cuts the fade but never the note. The final left-to-right sweep
 climbs the scale. The notes use a fundsp sine synth. Sound plays while time
