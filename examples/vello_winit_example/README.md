@@ -1,6 +1,6 @@
 # Vello / Winit examples
 
-`moving_square`, `insertion_sort`, `sorting`, `sorting_counts`, `commit_graph`, `camera_zoom`, `sine_unit_circle`, `lissajous`, `simulations`
+`moving_square`, `insertion_sort`, `sorting`, `commit_graph`, `camera_zoom`, `sine_unit_circle`, `lissajous`, `simulations`
 and `bezier_explainer` / `radius_area` use the plain native
 authoring API: each builds a list of animations and passes it to
 `scene.compile`. The other comparison scenes retain the low-level MotionGfx API.
@@ -15,7 +15,6 @@ scrubbing controls from `vello_winit_motiongfx`:
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
 | `insertion_sort` | Canvas Commons sorting | Procedural creation, nested position targets, moving text labels, discrete pass captions |
 | `sorting` | Sorting visualizer | Coloured bars; ten sorting algorithms run at build time, animating each compare, swap and buffer move as it happens, with signal-driven highlights |
-| `sorting_counts` | Sorting visualizer, varied sizes | The same sorts with 24 to 1024 bars each; beats and notes scale with the count, and bars split or join between counts |
 | `insertion_sort_low_level` | Previous annotated version | Same sorting choreography using raw MotionGfx and Vello calls |
 | `commit_graph` | Canvas Commons commit graph | A reusable circle/ring component, path reveal, staggered back easing, ordinary ring scale/opacity tracks |
 | `moving_square` | Manim `MovingAround` | Typed property handles, sequential translation, fill interpolation, relative scale, and rotation |
@@ -36,7 +35,6 @@ cargo run -p vello_winit_example --example radius_area
 cargo run -p vello_winit_example --example text_animation
 cargo run -p vello_winit_example --example simulations
 cargo run -p vello_winit_example --example sorting
-cargo run -p vello_winit_example --example sorting_counts
 ```
 
 With the `zgui` feature, the examples that open `Window` run in the
@@ -137,15 +135,14 @@ insertion, comb, quick, bitonic, MSD radix, merge, counting and LSD radix
 sort), reshuffling between them; the title names the current algorithm. Bar
 hue follows height, so the sorted bars form a rainbow.
 
-Each sort is ordinary Rust that works through the `Sorter` trait: `less`
-compares two values, `swap` exchanges two slots, `read` reads a value as a
-key (for the radix and counting sorts) and `move_value` moves a value to or
-from a scratch buffer as long as the main row. The algorithms live in
-`examples/support/sorts.rs`, shared by both sorting examples. They read like
-their textbook versions and know nothing about animation; the example's
-`Bars` implements `Sorter` and animates what each call does as it does it, as
-a Motion Canvas or Manim scene would. To add an algorithm, write a
-`fn(&mut dyn Sorter)` in `sorts.rs` and list it in `ALGORITHMS`.
+Each sort is ordinary Rust, at the end of the file, that works through
+`Bars`: `less` compares two values, `swap` exchanges two slots, `read` reads
+a value as a key (for the radix and counting sorts) and `move_value` moves a
+value to or from a scratch buffer as long as the main row. The algorithms
+read like their textbook versions and know nothing about animation; each
+`Bars` method animates what it does as it does it, as a Motion Canvas or
+Manim scene would. To add an algorithm, write a `fn(&mut Bars)` and list it
+in `ALGORITHMS`.
 
 A comparison or read starts a beat, and the swap or move it decides happens
 in the same beat. Compared and read bars light up: each bar's fill is a
@@ -169,25 +166,10 @@ interruption cuts the fade but never the note. The final left-to-right sweep
 climbs the scale. The notes use a fundsp sine synth. Sound plays while time
 moves forwards and stops on a pause or seek (`Window::audio()`).
 
-The **sorting_counts** example runs the same algorithms with a bar count
-each (`SORTS`): a few dozen bars for the quadratic sorts, up to 1024 for the
-fast ones, rising, falling and staying the same between sorts. Beats are
-spaced so a sort lasts about `sort_time(n)` (longer for more bars, at most
-23 s, never more than 20 ms apart), and notes are thinned to at most one
-beat's worth per 20 ms, so large sorts sound no busier than small ones. The
-sweep takes about a second whatever the count.
-
-Between sorts the count changes the way a histogram is re-binned: with
-more bars, each bar splits into strips that exactly cover it and then ease
-apart into the new bars; with fewer, neighbouring bars ease together into
-the bar they become. A sorted row of any count is the same rainbow, so each
-part of the row keeps its colour throughout. Each algorithm's section
-starts with a marker named after it.
-
 Every bar is still an ordinary rectangle with its own animations, so its
-cost grows with the total number of bars and changes. It is the starting
+cost grows with the number of bars and changes. It is the starting
 point and the measuring stick for [large scenes](../../docs/large-scenes.md).
-The `sorting` bench builds, samples and encodes both sorting examples:
+The `sorting` bench builds, samples and encodes the example:
 
 ```sh
 ./scripts/bench.ps1 -p vello_winit_example --bench sorting -- --save-baseline before

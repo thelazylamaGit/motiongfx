@@ -274,8 +274,8 @@ ordinary animations:
 - **Fewer bars:** the old bars first ease, in groups, to their group's
   combined width, height and colour. When they look like the new bars, the
   new Batch replaces them.
-- Nothing else moves: the split or join is the whole transition, as in
-  the `sorting_counts` example, so titles and the camera stay put.
+- Nothing else moves: the split or join is the whole transition, so
+  titles and the camera stay put.
 
 Both Batches exist only during the overlap. With lifetimes, the n₁ + n₂
 peak is the only extra memory. Seeking needs nothing special: a seek into
@@ -408,8 +408,10 @@ encoding.
 `sorting_counts` creates every row's rectangles up front, so most of its
 tens of thousands of sequences belong to rows that aren't on screen, and
 sampling costs more CPU per frame than encoding does. How much of the
-211 µs is spent looking at idle sequences is not yet separated; C1's
-result on this bench will show it.
+211 µs is spent looking at idle sequences was not separated before
+`sorting_counts` was removed (2026-11-30): varied counts are to return in
+`sorting` through Batches, not as a second example. Re-measure C1 on a
+many-sequence scene instead.
 
 Conclusion: C1 is worth implementing. It is a contained change, it targets
 the cost that dominates sampling once a scene has more than a few thousand

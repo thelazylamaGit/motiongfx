@@ -1,12 +1,7 @@
-//! Building, sampling and encoding the two sorting examples, so changes to
-//! the timeline, authoring or renderer can be judged on real scenes:
+//! Building, sampling and encoding the `sorting` example, so changes to
+//! the timeline, authoring or renderer can be judged on a real scene.
 //!
-//!   * `sorting`: 64 bars for every algorithm (a few hundred sequences).
-//!   * `sorting_counts`: 24 to 1024 bars per algorithm, about 3,800 bars
-//!     in all, each a rectangle with its own animated fields (tens of
-//!     thousands of sequences, most of them idle at any moment).
-//!
-//! Measurements, each per scene:
+//! Measurements:
 //!
 //!   * `build`: author every animation and compile the scene.
 //!   * `play`: ten windows of 60 frames at 60 fps, spread evenly over the
@@ -23,11 +18,6 @@
 //!   ./scripts/bench.ps1 -p vello_winit_example --bench sorting -- --save-baseline before
 //!   ./scripts/bench.ps1 -p vello_winit_example --bench sorting -- --baseline before
 
-#![allow(
-    clippy::duplicate_mod,
-    reason = "each example loads its own copy of the shared support files"
-)]
-
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -42,10 +32,6 @@ use vello_motiongfx::Renderer;
 #[path = "../examples/sorting.rs"]
 mod sorting;
 
-#[allow(dead_code, reason = "only `build_animation` is used here")]
-#[path = "../examples/sorting_counts.rs"]
-mod sorting_counts;
-
 /// Windows per `play` run, and frames per window.
 const WINDOWS: u32 = 10;
 const FRAMES: u32 = 60;
@@ -54,17 +40,10 @@ const SEEKS: usize = 64;
 
 type Build = fn() -> CompiledScene;
 
-fn scenes() -> [(&'static str, Build); 2] {
-    [
-        ("sorting", || {
-            sorting::build_animation(&sorting::sine_instrument())
-        }),
-        ("sorting_counts", || {
-            sorting_counts::build_animation(
-                &sorting_counts::sine_instrument(),
-            )
-        }),
-    ]
+fn scenes() -> [(&'static str, Build); 1] {
+    [("sorting", || {
+        sorting::build_animation(&sorting::sine_instrument())
+    })]
 }
 
 /// The first frame of each `play` window, spread evenly over `duration`.
