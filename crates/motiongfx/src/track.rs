@@ -14,8 +14,10 @@ use crate::sequence::Sequence;
 #[cfg(feature = "diagnostics")]
 use crate::time::Range;
 
+mod clip_index;
 mod returns;
 mod sequences;
+use clip_index::ClipIndex;
 use returns::Takeover;
 pub(crate) use returns::{Base, Capture, Returns};
 use sequences::Sequences;
@@ -488,6 +490,7 @@ impl TrackFragment {
                 clip_arena: Box::new([]),
                 cut_progress: Box::new([]),
                 bake_order: Box::new([]),
+                clip_index: ClipIndex::default(),
                 returns,
                 #[cfg(feature = "diagnostics")]
                 conflicts,
@@ -571,6 +574,14 @@ impl TrackFragment {
             let clip = &clip_arena[i as usize];
             (clip.start, clip.id)
         });
+        let clip_index = ClipIndex::new(
+            &clip_arena,
+            &sequence_spans
+                .iter()
+                .map(|&(_, span)| span)
+                .collect::<Vec<_>>(),
+            &bake_order,
+        );
 
         Track {
             field_lookups: field_lookups.into_boxed_slice(),
@@ -578,6 +589,7 @@ impl TrackFragment {
             clip_arena,
             cut_progress,
             bake_order,
+            clip_index,
             returns,
             #[cfg(feature = "diagnostics")]
             conflicts,
@@ -980,6 +992,9 @@ pub struct Track {
     /// `clip_arena` indices in start-time order, ties by `ActionId`.
     bake_order: Box<[u32]>,
 
+    /// The clips as intervals, to find the sequences a frame touches.
+    clip_index: ClipIndex,
+
     /// Where each return goes; see [`TrackFragment::with_back`].
     returns: Returns,
 
@@ -1028,6 +1043,19 @@ impl Track {
     #[inline]
     pub fn clips(&self, span: Span) -> &[ActionClip] {
         &self.clip_arena[span.offset..span.offset + span.len]
+    }
+
+    /// Calls `found` with the index (into
+    /// [`sequences_spans`](Self::sequences_spans)) of every sequence with
+    /// a clip sharing a point with `range`, both ends included, possibly
+    /// more than once.
+    #[inline]
+    pub(crate) fn sequences_touching(
+        &self,
+        range: crate::time::Range,
+        found: impl FnMut(u32),
+    ) {
+        self.clip_index.touching(range, found);
     }
 
     /// How much of the clip at `index` within `span` remains after an

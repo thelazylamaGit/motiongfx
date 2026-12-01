@@ -450,6 +450,67 @@ sequences, and the bench and test plan are ready. After implementing it,
 run both benches with `--baseline before` in the same session and record
 the results here.
 
+### C1 implemented (2026-12-02)
+
+**Design.** Each compiled track keeps a `ClipIndex`
+(`crates/motiongfx/src/track/clip_index.rs`): every clip as an interval,
+sorted by start and laid out as an implicit interval tree (the cgranges
+layout), each node keeping the latest end below it. A query costs
+`O(log n + k)` for `k` clips found, with one entry per clip and no bucket
+size to tune, however long the clips are. This replaced the time buckets
+proposed above, which need a bucket width and list a long clip in every
+bucket it spans.
+
+Each frame, `queue_actions` asks the index for clips touching the swept
+range (both ends included, as `Range::overlap` is), sets a bit per touched
+sequence, and runs the unchanged per-sequence logic over the set bits in
+sequence order. A sequence with no touching clip is one whose range lies
+strictly inside a gap, which queued nothing before either, so the queue
+holds exactly the same entries in the same order as the full scan. A test
+checks this against the full scan over 2,000 random scrubs and seeks;
+another checks the index against brute force. Track switches still visit
+every sequence (rare, and they must write every sequence anyway).
+
+**Memory.** 32 bytes per clip (start, end and reach as `u64` nanoseconds,
+sequence index), plus one bit per sequence of scratch in the timeline.
+
+**Instruction counts** (callgrind via `gungraun` in WSL; play and rewind
+are 120 frames, seek is 64 random jumps; same scenes as `sampling.rs`):
+
+| Scene | Before | After | Change |
+| --- | --- | --- | --- |
+| play sparse 1k | 8.66M | 2.05M | −76% |
+| play sparse 10k | 88.1M | 21.4M | −76% |
+| play sparse 100k | 877M | 210M | −76% |
+| play bursty 1k | 29.1M | 9.13M | −69% |
+| play bursty 10k | 293M | 92.6M | −68% |
+| play bursty 100k | 2,942M | 933M | −68% |
+| play dense 1k | 178M | 175M | −1.7% |
+| play dense 10k | 1,775M | 1,746M | −1.6% |
+| rewind sparse 10k | 89.5M | 22.7M | −75% |
+| rewind bursty 10k | 294M | 92.7M | −68% |
+| rewind dense 10k | 1,775M | 1,746M | −1.6% |
+| seek sparse 10k | 369M | 343M | −7.2% |
+| seek sparse 100k | 3,868M | 3,602M | −6.9% |
+| seek bursty 10k | 1,271M | 1,270M | −0.1% |
+| seek dense 10k | 922M | 907M | −1.7% |
+| build sparse 10k | 53.4M | 54.0M | +1.2% |
+| build bursty 10k | 429M | 432M | +0.8% |
+
+Reading it:
+
+- The cost of looking at idle sequences is gone. Play still grows with
+  the sequence count because these scenes animate a fixed share (1% and
+  4%) of their sequences, so the work queued grows too.
+- What is left is per queued sample, about 1,600 instructions each at 100k
+  sparse. In that profile, writing samples is 57% (lens and action-table
+  hash lookups per write), the queue's `IndexMap` inserts and sort 32%, and
+  8% is `memset` clearing the queue's hash table, which keeps the capacity
+  of the largest frame so far (here the setup's jump to 9 s). These are
+  the "second target" above and phase 5 of
+  [scenery-plan.md](scenery-plan.md) (a dense sampling plan), not C1.
+- Dense scenes and seeks across the track don't lose anything; building
+  costs about 1% more.
 
 ## Example: the sorting example rewritten
 

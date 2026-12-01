@@ -3,6 +3,7 @@ use core::marker::PhantomData;
 use core::time::Duration;
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 use field_path::field::UntypedField;
 use field_path::path::Path;
 use hashbrown::{DefaultHashBuilder, HashMap};
@@ -19,7 +20,7 @@ use crate::pipeline::sample::SampleCtx;
 use crate::pipeline::{PipelineKey, Range};
 use crate::registry::Registry;
 use crate::subject::SubjectId;
-use crate::track::{Track, TrackList};
+use crate::track::{Span, Track, TrackList};
 use crate::world::SubjectSource;
 
 pub struct Timeline<W> {
@@ -30,6 +31,9 @@ pub struct Timeline<W> {
     /// Fields to sample this frame, deduped per field and ordered so
     /// overlapping writes to aliasing memory resolve deterministically.
     queue: IndexMap<ActionKey, QueuedSample, DefaultHashBuilder>,
+    /// One bit per sequence of the current track: those `queue_actions`
+    /// visits this frame. Kept to reuse its allocation.
+    touched: Vec<u64>,
     /// The current time of the current track.
     curr_time: Duration,
     /// The target time of the target track.
@@ -83,6 +87,110 @@ fn cut_mode(mode: SampleMode, kept: Option<f32>) -> SampleMode {
         }
         (SampleMode::End, Some(kept)) => SampleMode::Interp(kept),
         (mode, _) => mode,
+    }
+}
+
+/// Queues the sample sequence `key` needs after the playhead swept
+/// `time_range` to `target_time`, if any.
+fn queue_sequence(
+    queue: &mut IndexMap<ActionKey, QueuedSample, DefaultHashBuilder>,
+    track: &Track,
+    key: ActionKey,
+    span: Span,
+    time_range: Range,
+    target_time: Duration,
+) {
+    if span.len == 0 {
+        return;
+    }
+
+    let clips = track.clips(span);
+
+    let (Some(first), Some(last)) = (clips.first(), clips.last())
+    else {
+        return;
+    };
+    let clips_range = Range {
+        start: first.start,
+        end: last.end(),
+    };
+
+    if !time_range.overlap(&clips_range) {
+        return;
+    }
+
+    // If the returned `index` is `Ok`, the target time is
+    // within `span[index]`.
+    //
+    // If the returned `index` is `Err`, the target time is
+    // before the sequence if `index == 0`, otherwise,
+    // after `span[index - 1]`
+    let index = clips.binary_search_by(|clip| {
+        if target_time < clip.start {
+            Ordering::Greater
+        } else if target_time > clip.end() {
+            Ordering::Less
+        } else {
+            Ordering::Equal
+        }
+    });
+
+    match index {
+        // `target_time` is within a segment.
+        Ok(index) => {
+            let clip = &clips[index];
+
+            queue.insert(
+                key,
+                QueuedSample {
+                    id: clip.id,
+                    mode: cut_mode(
+                        SampleMode::Interp(
+                            clip.progress(target_time),
+                        ),
+                        track.cut(span, index),
+                    ),
+                    keyframe: target_time,
+                },
+            );
+        }
+        // `target_time` is out of bounds.
+        Err(index) => {
+            // The whole range lies inside the gap between two
+            // clips: the value written on entering the gap still
+            // holds, so there is nothing to write. Strict, so a
+            // sample exactly on a clip's edge still writes.
+            if index > 0
+                && index < clips.len()
+                && time_range.start > clips[index - 1].end()
+                && time_range.end < clips[index].start
+            {
+                return;
+            }
+            let clip_index = index.saturating_sub(1);
+            let clip = &clips[clip_index];
+
+            // Target time before the sequence -> Start,
+            // otherwise it is past `index - 1` -> End (the
+            // saturating sub above handles the indexing).
+            let (sample_mode, keyframe) = if index == 0 {
+                (SampleMode::Start, clip.start)
+            } else {
+                (SampleMode::End, clip.end())
+            };
+
+            queue.insert(
+                key,
+                QueuedSample {
+                    id: clip.id,
+                    mode: cut_mode(
+                        sample_mode,
+                        track.cut(span, clip_index),
+                    ),
+                    keyframe,
+                },
+            );
+        }
     }
 }
 
@@ -210,103 +318,34 @@ impl<W: 'static> Timeline<W> {
             end: curr_time.max(self.target_time()),
         };
 
-        for (key, span) in
-            self.tracks[self.curr_index].sequences_spans()
-        {
-            if span.len == 0 {
-                continue;
-            }
-
-            let clips = self.tracks[self.curr_index].clips(*span);
-
-            let (Some(first), Some(last)) =
-                (clips.first(), clips.last())
-            else {
-                continue;
-            };
-            let clips_range = Range {
-                start: first.start,
-                end: last.end(),
-            };
-
-            if !time_range.overlap(&clips_range) {
-                continue;
-            }
-
-            // If the returned `index` is `Ok`, the target time is
-            // within `span[index]`.
-            //
-            // If the returned `index` is `Err`, the target time is
-            // before the sequence if `index == 0`, otherwise,
-            // after `span[index - 1]`
-            let index = clips.binary_search_by(|clip| {
-                if self.target_time() < clip.start {
-                    Ordering::Greater
-                } else if self.target_time() > clip.end() {
-                    Ordering::Less
-                } else {
-                    Ordering::Equal
-                }
-            });
-
-            match index {
-                // `target_time` is within a segment.
-                Ok(index) => {
-                    let clip = &clips[index];
-
-                    self.queue.insert(
-                        *key,
-                        QueuedSample {
-                            id: clip.id,
-                            mode: cut_mode(
-                                SampleMode::Interp(
-                                    clip.progress(self.target_time),
-                                ),
-                                self.tracks[self.curr_index]
-                                    .cut(*span, index),
-                            ),
-                            keyframe: self.target_time,
-                        },
-                    );
-                }
-                // `target_time` is out of bounds.
-                Err(index) => {
-                    // The whole range lies inside the gap between two
-                    // clips: the value written on entering the gap still
-                    // holds, so there is nothing to write. Strict, so a
-                    // sample exactly on a clip's edge still writes.
-                    if index > 0
-                        && index < clips.len()
-                        && time_range.start > clips[index - 1].end()
-                        && time_range.end < clips[index].start
-                    {
-                        continue;
-                    }
-                    let clip_index = index.saturating_sub(1);
-                    let clip = &clips[clip_index];
-
-                    // Target time before the sequence -> Start,
-                    // otherwise it is past `index - 1` -> End (the
-                    // saturating sub above handles the indexing).
-                    let (sample_mode, keyframe) = if index == 0 {
-                        (SampleMode::Start, clip.start)
-                    } else {
-                        (SampleMode::End, clip.end())
-                    };
-
-                    self.queue.insert(
-                        *key,
-                        QueuedSample {
-                            id: clip.id,
-                            mode: cut_mode(
-                                sample_mode,
-                                self.tracks[self.curr_index]
-                                    .cut(*span, clip_index),
-                            ),
-                            keyframe,
-                        },
-                    );
-                }
+        // Only sequences with a clip touching the swept range can need a
+        // write: a range strictly inside a gap leaves the value written on
+        // entering it. Marking them in a bitset and visiting it in order
+        // queues exactly what checking every sequence would, in the same
+        // order, at a cost that follows what is animating.
+        let track = &self.tracks[self.curr_index];
+        let spans = track.sequences_spans();
+        let touched = &mut self.touched;
+        touched.clear();
+        touched.resize(spans.len().div_ceil(64), 0);
+        track.sequences_touching(time_range, |sequence| {
+            touched[sequence as usize / 64] |= 1 << (sequence % 64);
+        });
+        for (word_index, &word) in touched.iter().enumerate() {
+            let mut word = word;
+            while word != 0 {
+                let sequence =
+                    word_index * 64 + word.trailing_zeros() as usize;
+                word &= word - 1;
+                let (key, span) = spans[sequence];
+                queue_sequence(
+                    &mut self.queue,
+                    track,
+                    key,
+                    span,
+                    time_range,
+                    self.target_time,
+                );
             }
         }
 
@@ -755,6 +794,7 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
             action_table: self.action_table,
             tracks: tracks.into().into_boxed_slice(),
             queue: IndexMap::default(),
+            touched: Vec::new(),
             curr_time: Duration::ZERO,
             target_time: Duration::ZERO,
             curr_index: 0,
@@ -764,6 +804,163 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
     }
 }
 
-// TODO: Write some unit tests.
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+    use crate::prelude::*;
+    use crate::track::delay;
+
+    #[derive(
+        Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Clone, Copy,
+    )]
+    struct Id(u32);
+
+    #[derive(Debug, Default, Clone, Copy)]
+    struct Point {
+        x: f32,
+        y: f32,
+    }
+
+    struct World(Vec<Point>);
+
+    impl SubjectSource<Id, Point> for World {
+        fn get_source(&self, id: Id) -> Option<&Point> {
+            self.0.get(id.0 as usize)
+        }
+
+        fn apply_source<R>(
+            &mut self,
+            id: Id,
+            f: impl FnOnce(&mut Point) -> R,
+        ) -> Option<R> {
+            self.0.get_mut(id.0 as usize).map(f)
+        }
+    }
+
+    fn lerp(a: &f32, b: &f32, t: f32) -> f32 {
+        *a + (*b - *a) * t
+    }
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, bound: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % bound
+        }
+    }
+
+    /// What a queued sample says, comparable.
+    fn summary(
+        queue: &IndexMap<ActionKey, QueuedSample, DefaultHashBuilder>,
+    ) -> Vec<(ActionKey, ActionId, Duration, u8, u32)> {
+        queue
+            .iter()
+            .map(|(key, sample)| {
+                let (mode, progress) = match sample.mode {
+                    SampleMode::Start => (0, 0.0),
+                    SampleMode::End => (1, 0.0),
+                    SampleMode::Interp(t) => (2, t),
+                };
+                (
+                    *key,
+                    sample.id,
+                    sample.keyframe,
+                    mode,
+                    progress.to_bits(),
+                )
+            })
+            .collect()
+    }
+
+    /// Scrubbing and seeking queue exactly what checking every sequence
+    /// would, in the same order: the clip index only skips sequences
+    /// that would queue nothing.
+    #[test]
+    fn queues_what_checking_every_sequence_would() {
+        let mut rng = Rng(0x5EED_1234_ABCD);
+        let mut registry = Registry::new();
+        let mut builder = registry.create_builder::<World>();
+        let subjects = 200;
+        let mut fragments = Vec::new();
+        for subject in 0..subjects {
+            for _ in 0..rng.below(5) {
+                // Millisecond starts and lengths, so samples land on clip
+                // edges and inside gaps often.
+                let start = ms(rng.below(10_000));
+                let longest =
+                    if rng.below(5) == 0 { 4_000 } else { 300 };
+                let length = ms(rng.below(longest));
+                let fragment = if rng.below(3) == 0 {
+                    builder
+                        .act_builder(
+                            Id(subject),
+                            path!(Point.y),
+                            |y| y + 1.0,
+                        )
+                        .with_interp(lerp)
+                        .play(length)
+                } else {
+                    builder
+                        .act_builder(
+                            Id(subject),
+                            path!(Point.x),
+                            |x| x + 1.0,
+                        )
+                        .with_interp(lerp)
+                        .play(length)
+                };
+                fragments.push(delay(start, fragment));
+            }
+        }
+        let mut timeline =
+            builder.compile(fragments.ord_all().compile());
+        let mut world =
+            World(vec![Point::default(); subjects as usize]);
+        timeline.bake_actions(&registry, &world);
+
+        let mut time = Duration::ZERO;
+        for _ in 0..2_000 {
+            time = match rng.below(4) {
+                0 => ms(rng.below(11_000)),
+                1 => time.saturating_sub(ms(rng.below(50))),
+                _ => time + ms(rng.below(50)),
+            };
+            let from = timeline.curr_time;
+            timeline.set_target_time(time);
+            let to = timeline.target_time;
+            let range = Range {
+                start: from.min(to),
+                end: from.max(to),
+            };
+
+            let track = &timeline.tracks[0];
+            let mut expected = IndexMap::default();
+            for &(key, span) in track.sequences_spans() {
+                queue_sequence(
+                    &mut expected,
+                    track,
+                    key,
+                    span,
+                    range,
+                    to,
+                );
+            }
+            expected.sort_unstable_by(|_, a, _, b| {
+                to.abs_diff(b.keyframe).cmp(&to.abs_diff(a.keyframe))
+            });
+
+            timeline.queue_actions();
+            assert_eq!(
+                summary(&timeline.queue),
+                summary(&expected),
+                "sweeping {range:?}"
+            );
+            timeline.sample_queued_actions(&registry, &mut world);
+        }
+    }
+}
