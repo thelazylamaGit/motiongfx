@@ -44,11 +44,13 @@ instructions to build them.
 | Canvas and UI | Separate worlds, pipelines and reactivity, each optimised for its workload. They share only policy-free libraries (text, rendering, windowing and input, audio, easing and springs). See "Canvas and UI". |
 | UI authoring | A builder API first. Later a Svelte-like component DSL (markup, Rust in place of `<script>`, scoped styles) that compiles to the builder API. |
 | GUI, now and later | Now: zgui for GUI (the editor), showing the canvas through `zgui-wgpu`'s surface element. Later: our own `scenery_ui`, Stylo-free, taking much from zgui's design, reusing Scenery's shared crates and driven by the custom DSL. See "Relation to zgui". |
-| Rendering | `scenery_render`: our own wgpu renderer with instanced pipelines for simple shapes (rects, rounded rects, circles, rings, borders, capped lines, box shadows, atlas glyphs) and Vello as one pipeline for general paths, dashed and joined strokes, and SVGs. Static vector content is rasterised once into an atlas. A display-list interface, as `zgui-render` has. Confirmed by measurement first. |
+| Rendering | `scenery_render`: our own wgpu renderer with instanced pipelines for simple shapes (rects, rounded rects, circles, rings, borders, capped lines, box shadows, atlas glyphs) and Vello as one pipeline for general paths, dashed and joined strokes, and SVGs. Static vector content is rasterised once into an atlas. A display-list interface, as `zgui-render` has. It replaces `vello_motiongfx`. Instanced becomes the default once measurement and image comparison confirm it; a Vello-only mode stays as the reference, fallback and benchmark baseline. |
 | `scene.add` | Kept: immediate and typed (unlike Bevy's deferred, untyped `spawn`). |
-| Layout | Optional, per subtree, using Taffy. Layout and animation compose through separate transform layers. |
+| Layout | Optional, per subtree, using [cephal](https://crates.io/crates/cephal) (zgui's engine) directly over the node table, through its `LayoutTree`/`CacheAccess`/`Incremental` traits. No abstraction over several engines: users write a small layout vocabulary of ours (`row`, `gap`, `align`, …) that one module converts to cephal styles. Layout and animation compose through separate transform layers. |
 | Invalidation | Each field description states what changing it invalidates (transform, paint, shape, layout), like a browser's compositor/paint/layout tiers. |
 | Serialisation | Scenery saves worlds. `motiongfx_scene` saves animations that refer to named fields, resolved by the integration. |
+| Why split at all | Ownership and reuse: the renderer and world are meant for experiments beyond timelines (games, sims, UI). The split is done when storage is rewritten anyway, not as a separate rename pass. |
+| `motiongfx_authoring` | Stays a separate crate while it depends only on core, which keeps the boundary honest. A Bevy adapter is what would prove it works for any world; if none ever exists, it can fold into `scenery_motiongfx`. |
 
 ## Target architecture
 
@@ -75,7 +77,7 @@ Scenery shared libraries (no MotionGfx dependency, no world of their own)
 Scenery canvas (no MotionGfx dependency)
   scenery_canvas       world: nodes, kinds, optional sets, transforms,
                        camera, draw order, change versions, registry
-  future: canvas layout through Taffy (feature or scenery_canvas_layout)
+  future: canvas layout through cephal (feature or scenery_canvas_layout)
 
 Scenery UI (future; no MotionGfx dependency)
   scenery_ui           document tree, styles, incremental style → layout →
@@ -373,6 +375,9 @@ typed handle. Building is single-threaded and immediate, so Bevy's deferred
   the integration computes layout before and after the change and emits
   transform clips on `layout_offset` (FLIP, as in Framer Motion's `layout`).
   Playing them costs the same as an ordinary move.
+- cephal's incremental layout keeps this cheap: a change re-lays out only
+  the nodes it affects, and `Tree::changed()` lists the nodes that moved,
+  which are exactly the ones that need a clip.
 
 ## Reactivity
 
@@ -442,6 +447,22 @@ Hard parts, all inside `scenery_render`:
 Measure before moving anything: instanced quads vs Vello on 10k shapes, CPU
 and GPU time per frame (GPU via timestamp queries).
 
+Defaults and modes:
+
+- Instanced pipelines for simple shapes and Vello for the rest become the
+  default once three things hold: it is measurably faster, draw order
+  across pipelines holds up (scenes that alternate pipelines often are
+  benched specifically, since each run of Vello content is its own pass),
+  and image comparisons against Vello show no visible differences in
+  edges, thin strokes or corners.
+- A Vello-only mode stays, as an option rather than a crate: the reference
+  image for those comparisons, a fallback, and the benchmark baseline.
+- The display list accepts instances per kind (slices of rectangle or
+  circle instance data), not only one item per object. Before
+  `scenery_canvas` exists, an adapter fills those slices from
+  `motiongfx_2d`'s `Canvas`; afterwards the canvas columns feed them almost
+  directly, and the renderer doesn't change.
+
 ## Canvas and UI
 
 The canvas and the UI have opposite workloads, so each gets its own world,
@@ -451,7 +472,7 @@ pipeline and reactivity. Forcing one model onto both would slow one of them:
 | --- | --- | --- |
 | Typical change | many values every frame | a few values per event |
 | Goal | throughput: dense writes, instanced drawing | latency: a small change does small work |
-| Storage | a node tree in traversal order (fast per-frame propagation, optional Taffy layout) plus typed column tables | a document tree that keeps child order under frequent insertion and removal |
+| Storage | a node tree in traversal order (fast per-frame propagation, optional cephal layout) plus typed column tables | a document tree that keeps child order under frequent insertion and removal |
 | Retention | geometry and text caches; instances rebuilt per frame | style, layout, text and paint recordings kept per node, each invalidated separately |
 | Time | seekable timeline, deterministic | live; transitions run forward only |
 | Reactivity | the timeline's prepared `BindingPlan` (in MotionGfx) | fine-grained push (`reactive_graph` is the lead candidate) |
@@ -471,7 +492,9 @@ side anything:
 - `scenery_audio`.
 - `motiongfx_interp`'s easing and springs (`no_std`, no timeline) for UI
   transitions.
-- Taffy, run by each world over its own tree through Taffy's tree traits.
+- cephal, run by each world over its own tree through cephal's tree
+  traits. zgui uses it too, so the editor and the canvas share one layout
+  behaviour.
 
 Both worlds have hierarchies; they differ in how the tree is stored and
 updated, not in whether it exists.
@@ -486,12 +509,14 @@ but no general layer blur or filters; those would need passes of our own in
 
 They connect without merging: a UI element can host a canvas (an editor
 viewport draws a canvas world into its rectangle through `scenery_render`),
-and a canvas can lay out its own subtrees with Taffy for layout animations.
+and a canvas can lay out its own subtrees with cephal for layout animations.
 
 ### Canvas future work
 
-- Layout: Taffy over the node table through its low-level tree traits;
-  measures text through `scenery_text`.
+- Layout: cephal over the node table through its tree traits; measures
+  text through `scenery_text`. Use the `cephal` crate, not `zgui-layout`
+  (the full CSS box tree, far more than a canvas needs). It is at 0.2:
+  check its maintenance before depending on it.
 - Feeding instanced pipelines straight from kind-table columns.
 
 ### UI future work
@@ -624,7 +649,13 @@ verification clean. Each starts only when approved.
 ### Before the split
 
 Everything here works in today's crates and carries over unchanged, or moves
-as a whole module, when the crates split.
+as a whole module, when the crates split. Work that depends on how the world
+stores objects (instancing from columns, batches, lifetimes, layout) waits
+for `scenery_canvas`: today's `Canvas` is one `Vec` of whole structs per
+kind with no node tree and no removal, so building on it would mean doing
+the work twice.
+
+Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`).
 
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
@@ -633,16 +664,17 @@ as a whole module, when the crates split.
 | 3 | Sorting flash on `.back()` | example | `glow` and `Bar` removed; sorting bench A/B |
 | 4 | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `motiongfx_authoring` | Misuse is a compile error; no behaviour change |
 | 5 | Dense sampling plan in core: lens, subject, ease and interpolation resolved once when compiling, sorted by source type and field | `motiongfx` | Sampling A/B measured; backward seeks still tested |
-| 6 | Crate seams that match the future split | text, renderer, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `vello_motiongfx` draws from `Canvas` alone (no `CompiledScene` or core types); `vello_winit_motiongfx` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
-| 7 | Renderer prototype: instanced pipeline for rects, circles and capped lines beside Vello, one colour convention, GPU timestamps | `vello_motiongfx` (feature) | CPU and GPU frame times on 10k shapes, Vello vs instanced; decision recorded |
-| 8 | Storage and builder prototype and decision record | scratch crate or benches | Measured: storage layouts, sampling writes, instance gathering, add/remove/seek, a Taffy pass over 10k nodes, parallel stages; `IntoField` checked for coherence, inference and errors on three examples |
+| 5b | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
+| 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `vello_winit_motiongfx` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
+| 7 | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
+| 8 | Storage and builder prototype and decision record | scratch crate or benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; `IntoField` checked for coherence, inference and errors on three examples |
 
 ### The split and after
 
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
-| 9 | Create `scenery_canvas`; `motiongfx_2d` becomes `scenery_motiongfx` | `scenery_canvas`, integration | World and objects free of MotionGfx; examples on the integration |
-| 10 | `scenery_text`, `scenery_render` | text, renderer | The display list knows no world; the canvas walks its world into it; instanced pipelines if phase 7 justified them |
+| 9 | Create `scenery_canvas` with phase 8's storage, replacing `motiongfx_2d`'s world; the rest of `motiongfx_2d` becomes `scenery_motiongfx` | `scenery_canvas`, integration | World and objects free of MotionGfx; examples on the integration; the canvas fills `scenery_render`'s instance slices from its columns and the phase 7 adapter is removed |
+| 10 | `scenery_text` | text | Text shaping free of MotionGfx |
 | 11 | `scenery_winit`, playback and `player`; `scenery_audio` | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
 | 13 | Object lifetimes on the timeline | `scenery_canvas`, integration | Despawn/respawn across seeks tested; sorting uses a bar count per algorithm |

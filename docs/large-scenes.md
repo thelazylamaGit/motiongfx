@@ -3,6 +3,17 @@
 Status: proposal, 2026-11-27. Nothing here is implemented. Every number is
 an estimate until the phase that measures it.
 
+Updated 2026-12-02 for [scenery-plan.md](scenery-plan.md), which this
+predates. C1 and C2 are unchanged; C2's fixed `.to()` targets have shipped
+(`TimelineBuilder::to`, see [back.md](back.md)). Templates and streams are
+shelved (see their section). Storage-dependent parts move: `Batch`
+storage, `to_each`, `generate` and lifetimes belong to `scenery_canvas` and
+its integration rather than `motiongfx_2d`, and wait for its storage
+decision. Column storage may make a separate `Batch` type
+unnecessary, because the renderer can instance every rectangle. The
+instanced renderer is `scenery_render` (plan phase 7), not
+`wgpu_motiongfx`, and it replaces `vello_motiongfx`.
+
 ## Goal
 
 Keep the authoring vocabulary (`.to`, `.over`, `.ease`, `.interrupt`,
@@ -156,6 +167,26 @@ bars.hide() / bars.show()            // visibility; later also its lifetime
   this storage is decided after measuring.
 
 ### Templates and streams (`motiongfx_authoring`)
+
+**Shelved (2026-12-02).** Kept for reference; not planned.
+
+- **It is a second evaluator.** Sampling a stream from snapshots and
+  replayed calls is a timeline of its own beside core's. It would
+  reimplement interruption (a call starting from the shape's value at that
+  moment) and would need its own `.back()`, both of which core already
+  resolves while baking. The project rules out a competing evaluator.
+- **It depends on storage.** `Instance<T>` names a shape inside a Batch, so
+  it waits for `scenery_canvas` anyway.
+- **Its gain starts at scales no scene has reached.** Fixed `.to()` targets
+  already cut a change from 3.1 allocations to 0.1 and core build
+  instructions by a third.
+
+The useful idea, storing each event compactly and sharing what is common,
+goes into core instead, where every world benefits and interruption and
+`.back()` keep working: C1 for per-frame cost, and compact clips (C2:
+targets as data, a clip as a few plain fields) for build time and memory.
+Reconsider templates only if a measured scene at the target scale is still
+limited by build time or memory after both.
 
 ```rust
 let slide = template(|(bar, to): (Instance<Rectangle>, Param<Point>)| {
@@ -334,8 +365,8 @@ Everything compiled is plain data, or a reference to a named function:
    whole-row animations.
 3. **The instanced shape renderer.** The largest rendering gain, and
    independent of phases 4–6. Visually checked against Vello.
-4. **Templates and streams, then the sorting rewrite.** This is where
-   per-event animation becomes cheap. Measure at 64, 4k and 100k bars.
+4. ~~**Templates and streams, then the sorting rewrite.**~~ Shelved; see
+   that section. Compact clips in core (C2) take its place.
 5. **C2, actions as data.** Independent and can move earlier; it matters
    most for building large scenes and for serialisation.
 6. **`generate` and a particles example.**
@@ -418,6 +449,7 @@ the cost that dominates sampling once a scene has more than a few thousand
 sequences, and the bench and test plan are ready. After implementing it,
 run both benches with `--baseline before` in the same session and record
 the results here.
+
 
 ## Example: the sorting example rewritten
 
