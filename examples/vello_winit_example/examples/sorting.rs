@@ -28,18 +28,16 @@ use Loc::{Buffer, Main};
 use motiongfx::prelude::{ease, ms};
 use motiongfx_2d::{
     Animation, Color, CompiledScene, Handle, Point, Rectangle, Scene,
-    Signal, Text, all, anchor, chain,
+    Text, all, anchor,
     colors::{WHITE, hsl},
-    flow, signal, wait,
+    flow, wait,
 };
 use motiongfx_audio::Instrument;
 use motiongfx_audio::fundsp::prelude32::{adsr_live, sine_hz};
 use std::time::Duration;
 use vello_winit_example::Window;
 
-// ---------------------------------------------------------------------------
-// Settings
-// ---------------------------------------------------------------------------
+// region: Settings
 
 /// Number of bars; any positive count works.
 const BAR_COUNT: usize = 64;
@@ -121,387 +119,31 @@ const ALGORITHMS: &[(&str, Sort, Rows)] = &[
     ("Radix sort (LSD, base 4)", radix_lsd_sort, Rows::WithBuffer),
 ];
 
-// ---------------------------------------------------------------------------
-// Layout
-// ---------------------------------------------------------------------------
+// endregion
 
-/// A row of bars: where their bottom edge sits and how tall the tallest is.
-#[derive(Clone, Copy)]
-struct RowLayout {
-    baseline: f64,
-    max_height: f64,
-}
+// region: Algorithms
 
-impl RowLayout {
-    /// The middle of `slot`'s bottom edge, where its bar is anchored. The
-    /// middle slot sits at x = 0.
-    fn base(self, slot: usize) -> Point {
-        let x =
-            (slot as f64 - (BAR_COUNT as f64 - 1.0) / 2.0) * PITCH;
-        Point::new(x, self.baseline)
-    }
+/// A small, seedable pseudo-random generator
+struct SplitMix64(u64);
 
-    /// Height of the bar for `value` (`0..BAR_COUNT`); the smallest is
-    /// still visible.
-    fn height(self, value: usize) -> f64 {
-        (value + 1) as f64 / BAR_COUNT as f64 * self.max_height
-    }
-}
-
-/// Which rows a sort shows.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Rows {
-    /// Only the main row, at full height.
-    One,
-    /// The main row, shrunk to make room for the scratch buffer's row
-    /// below it.
-    WithBuffer,
-}
-
-impl Rows {
-    /// The main row's layout.
-    fn main_row(self) -> RowLayout {
-        match self {
-            Rows::One => FULL_ROW,
-            Rows::WithBuffer => MAIN_ROW,
+impl SplitMix64 {
+    /// Fisher–Yates shuffle: every ordering is (almost exactly) equally
+    /// likely.
+    fn shuffle<T>(&mut self, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            // The generator's next output.
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            // The result is at most `i`, so converting back to `usize`
+            // can't truncate.
+            let j = (z % (i as u64 + 1)) as usize;
+            items.swap(i, j);
         }
     }
 }
-
-/// Note for `value`: taller bars play higher notes of the pentatonic
-/// scale. With more bars than scale notes, neighbouring values share one.
-fn bar_note(value: usize) -> u8 {
-    let degree = value * SCALE_NOTES / BAR_COUNT;
-    // `degree` is below `SCALE_NOTES`, so the octave fits in a `u8`.
-    let octave = (degree / PENTATONIC.len()) as u8;
-    LOWEST_NOTE + 12 * octave + PENTATONIC[degree % PENTATONIC.len()]
-}
-
-// ---------------------------------------------------------------------------
-// The scene
-// ---------------------------------------------------------------------------
-
-/// A place that holds one value: a slot of the main row, or of the scratch
-/// buffer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Loc {
-    Main(usize),
-    Buffer(usize),
-}
-
-/// One bar on screen.
-struct Bar {
-    rect: Handle<Rectangle>,
-    /// How brightly it is lit: 0 shows its colour, 1 white.
-    glow: Signal<f64>,
-}
-
-/// The values being sorted and the bars that show them. Sorts call
-/// [`less`](Self::less), [`read`](Self::read), [`swap`](Self::swap) and
-/// [`move_value`](Self::move_value), and each call adds the step that
-/// shows it.
-struct Bars {
-    instrument: Instrument,
-    /// Bar `v` shows value `v`: 0 is the shortest, `BAR_COUNT - 1` the
-    /// tallest. So a value also names its bar.
-    bars: Vec<Bar>,
-    /// The value in each main-row slot; `None` while it is in the buffer.
-    main: Vec<Option<usize>>,
-    /// The scratch buffer, as long as the main row and empty between sorts.
-    buffer: Vec<Option<usize>>,
-    /// Whether the buffer row is shown.
-    rows: Rows,
-    /// The current sort's steps, played `STEP` apart.
-    steps: Vec<Animation>,
-    /// The last comparison or read, held back until the next step: the swap
-    /// or move it decides joins it.
-    deciding: Option<Animation>,
-}
-
-impl Bars {
-    /// Adds the bars to `scene`, sorted, playing their notes on
-    /// `instrument`.
-    fn new(scene: &mut Scene, instrument: Instrument) -> Self {
-        let bars = (0..BAR_COUNT)
-            .map(|value| {
-                // Hue follows height, so sorted bars form a rainbow.
-                let color = hsl(
-                    360.0 * value as f32 / BAR_COUNT as f32,
-                    1.0,
-                    0.5,
-                );
-                let glow = signal(0.0);
-                // Anchored at the bottom, so a bar's position depends only
-                // on its slot and its height grows up from the baseline.
-                let rect = scene.add(
-                    Rectangle::new(BAR_WIDTH, FULL_ROW.height(value))
-                        .anchor(anchor::BOTTOM)
-                        .position(FULL_ROW.base(value))
-                        .fill(glow.map(move |glow| {
-                            color.lerp_rect(WHITE, glow as f32)
-                        })),
-                );
-                Bar { rect, glow }
-            })
-            .collect();
-        Self {
-            instrument,
-            bars,
-            main: (0..BAR_COUNT).map(Some).collect(),
-            buffer: vec![None; BAR_COUNT],
-            rows: Rows::One,
-            steps: Vec::new(),
-            deciding: None,
-        }
-    }
-
-    /// The place `at`, to change what it holds.
-    fn slot(&mut self, at: Loc) -> &mut Option<usize> {
-        match at {
-            Main(slot) => &mut self.main[slot],
-            Buffer(slot) => &mut self.buffer[slot],
-        }
-    }
-
-    /// The value at `at`.
-    ///
-    /// # Panics
-    ///
-    /// If `at` is empty because its value was moved away.
-    #[track_caller]
-    fn value(&self, at: Loc) -> usize {
-        let value = match at {
-            Main(slot) => self.main[slot],
-            Buffer(slot) => self.buffer[slot],
-        };
-        // Not `unwrap_or_else`: a closure would report its own line
-        // instead of the sort's.
-        let Some(value) = value else {
-            panic!("{at:?} is empty");
-        };
-        value
-    }
-
-    /// Lights bar `value` and plays its note. A bar lit again mid-fade
-    /// lights up from there; notes always ring out.
-    fn flash(&self, value: usize) -> Animation {
-        let glow = &self.bars[value].glow;
-        all([
-            chain([
-                glow.to(1.0).over(LIGHT_TIME),
-                glow.to(0.0).over(FADE_TIME),
-            ])
-            .interrupt(),
-            self.instrument.note(bar_note(value)).over(NOTE_TIME),
-        ])
-    }
-
-    /// Slides bar `value` to `to`. A bar moved again mid-slide turns
-    /// towards its new place from wherever it is.
-    fn slide(&self, value: usize, to: Loc) -> Animation {
-        let base = match to {
-            Main(slot) => self.rows.main_row().base(slot),
-            Buffer(slot) => BUFFER_ROW.base(slot),
-        };
-        self.bars[value].rect.position().to(base).interrupt()
-    }
-
-    /// Moves every bar to its slot and height in the current rows, over
-    /// `duration`. Only between sorts, while the buffer is empty.
-    fn relayout(&self, duration: Duration) -> Animation {
-        let row = self.rows.main_row();
-        all(self.main.iter().enumerate().map(|(slot, &value)| {
-            let value =
-                value.expect("the buffer is empty between sorts");
-            let rect = &self.bars[value].rect;
-            all([
-                rect.position().to(row.base(slot)).over(duration),
-                rect.height().to(row.height(value)).over(duration),
-            ])
-        }))
-    }
-
-    /// Adds a comparison or read. It waits for the next step, in case that
-    /// is the swap or move it decides.
-    fn look(&mut self, animation: Animation) {
-        self.steps.extend(self.deciding.replace(animation));
-    }
-
-    /// Adds a swap or move, in the same step as the comparison or read
-    /// that decided it, if any.
-    fn act(&mut self, animation: Animation) {
-        let step = match self.deciding.take() {
-            Some(look) => all([look, animation]),
-            None => animation,
-        };
-        self.steps.push(step);
-    }
-}
-
-/// Sorts call these, and each call adds the step that shows it. The
-/// scratch buffer is as long as the main row and empty between sorts.
-impl Bars {
-    /// Number of slots in the main row, and in the buffer.
-    fn len(&self) -> usize {
-        self.main.len()
-    }
-
-    /// Whether the value in main slot `i` is smaller than the one in `j`.
-    /// Lights both.
-    #[track_caller]
-    fn less(&mut self, i: usize, j: usize) -> bool {
-        let (a, b) = (self.value(Main(i)), self.value(Main(j)));
-        self.look(all([self.flash(a), self.flash(b)]));
-        a < b
-    }
-
-    /// The value at `at`, to use as a key: its digits, or which counter it
-    /// adds to. Lights it.
-    #[track_caller]
-    fn read(&mut self, at: Loc) -> usize {
-        let value = self.value(at);
-        self.look(self.flash(value));
-        value
-    }
-
-    /// Swaps main slots `i` and `j`: their bars slide to each other's
-    /// slots.
-    #[track_caller]
-    fn swap(&mut self, i: usize, j: usize) {
-        // Nothing moves, and a bar can't slide to two places at once.
-        if i == j {
-            return;
-        }
-        self.main.swap(i, j);
-        let (a, b) = (self.value(Main(i)), self.value(Main(j)));
-        self.act(all([
-            self.slide(a, Main(i)),
-            self.slide(b, Main(j)),
-        ]));
-    }
-
-    /// Moves the value at `from` to the empty place `to`, and its bar with
-    /// it.
-    ///
-    /// # Panics
-    ///
-    /// If `from` is empty or `to` isn't, or if `to` is in the buffer and
-    /// the sort isn't listed in [`ALGORITHMS`] with `Rows::WithBuffer`.
-    #[track_caller]
-    fn move_value(&mut self, from: Loc, to: Loc) {
-        assert!(
-            self.rows == Rows::WithBuffer || matches!(to, Main(_)),
-            "this sort uses the buffer; list it with `Rows::WithBuffer`"
-        );
-        let Some(value) = self.slot(from).take() else {
-            panic!("{from:?} is empty");
-        };
-        let slot = self.slot(to);
-        assert!(slot.is_none(), "{to:?} is not empty");
-        *slot = Some(value);
-        let slide = self.slide(value, to);
-        // A comparison or read that decided this move already lit the bar.
-        if self.deciding.is_some() {
-            self.act(slide);
-        } else {
-            self.act(all([slide, self.flash(value)]));
-        }
-    }
-}
-
-/// Builds the scene, playing each lit bar's note on `instrument`.
-pub fn build_animation(instrument: &Instrument) -> CompiledScene {
-    let mut scene = Scene::new();
-    scene.set_background(Color::from_rgb8(12, 15, 23));
-    // Every move uses these unless it says otherwise. Ease-out starts at
-    // full speed: an interrupted slide restarts its curve, so with an
-    // ease-in curve a bar that keeps moving would barely move until its
-    // last step, then rush the whole way.
-    scene.defaults(MOVE_TIME, ease::cubic::ease_out);
-
-    let title = scene.add(
-        Text::new("Shuffling")
-            .position((-SPREAD / 2.0, 320.0))
-            .font_size(28.0)
-            .fill(WHITE),
-    );
-    scene.add(
-        Text::new(format!("{BAR_COUNT} bars"))
-            .position((-SPREAD / 2.0, 288.0))
-            .font_size(14.0)
-            .fill(WHITE),
-    );
-
-    let mut rng = SplitMix64(SEED);
-    let mut bars = Bars::new(&mut scene, instrument.clone());
-    let mut steps = Vec::new();
-    for &(name, sort, rows) in ALGORITHMS {
-        // Scatter the bars into a new order.
-        rng.shuffle(&mut bars.main);
-        steps.push(title.set_content("Shuffling"));
-        steps.push(bars.relayout(SHUFFLE_TIME));
-        steps.push(title.set_content(name));
-
-        // Sorts that use the scratch buffer show it as a row below the
-        // main one while they run.
-        let split = rows == Rows::WithBuffer;
-        if split {
-            bars.rows = Rows::WithBuffer;
-            steps.push(bars.relayout(SPLIT_TIME));
-        }
-        steps.push(wait(PAUSE_BEFORE));
-
-        sort(&mut bars);
-        // The last comparison may still be waiting for a swap.
-        bars.steps.extend(bars.deciding.take());
-        steps.push(flow(STEP, std::mem::take(&mut bars.steps)));
-        debug_assert!(
-            bars.main.iter().copied().eq((0..BAR_COUNT).map(Some)),
-            "{name} left the bars unsorted"
-        );
-
-        if split {
-            bars.rows = Rows::One;
-            steps.push(bars.relayout(SPLIT_TIME));
-        }
-
-        // Light the sorted bars left to right: a climb up the scale.
-        steps.push(wait(ms(200)));
-        let sweep = (0..BAR_COUNT).map(|value| bars.flash(value));
-        steps.push(flow(SWEEP_STEP, sweep));
-        steps.push(wait(PAUSE_AFTER));
-    }
-    scene.compile(steps)
-}
-
-/// A soft sine: a quick attack, then it settles to 40% while held and
-/// fades over 100 ms once released. Scaled down because many notes
-/// overlap.
-pub fn sine_instrument() -> Instrument {
-    Instrument::synth(|hz| {
-        VOLUME * (sine_hz(hz) * adsr_live(0.005, 0.05, 0.4, 0.1))
-    })
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Window::new("MotionGfx | Sorting", (1280.0, 720.0))
-        .audio()
-        .run(build_animation(&sine_instrument()))?;
-    Ok(())
-}
-
-#[cfg(test)]
-#[path = "support/headless.rs"]
-mod headless;
-
-#[test]
-fn builds_and_samples_headlessly() {
-    headless::check(build_animation(&sine_instrument()));
-}
-
-// ---------------------------------------------------------------------------
-// The algorithms
-// ---------------------------------------------------------------------------
 
 /// A sorting algorithm: it sorts the main row of [`Bars`].
 type Sort = fn(&mut Bars);
@@ -810,25 +452,373 @@ fn sort_by_key_counts(
     max
 }
 
-/// A small, seedable pseudo-random generator, so the example needs no
-/// random-number dependency. Not suitable for anything security-related.
-struct SplitMix64(u64);
+// endregion
 
-impl SplitMix64 {
-    /// Fisher–Yates shuffle: every ordering is (almost exactly) equally
-    /// likely.
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            // The generator's next output.
-            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            z ^= z >> 31;
-            // The result is at most `i`, so converting back to `usize`
-            // can't truncate.
-            let j = (z % (i as u64 + 1)) as usize;
-            items.swap(i, j);
+// region: Layout
+
+/// A row of bars: where their bottom edge sits and how tall the tallest is.
+#[derive(Clone, Copy)]
+struct RowLayout {
+    baseline: f64,
+    max_height: f64,
+}
+
+impl RowLayout {
+    /// The middle of `slot`'s bottom edge, where its bar is anchored. The
+    /// middle slot sits at x = 0.
+    fn base(self, slot: usize) -> Point {
+        let x =
+            (slot as f64 - (BAR_COUNT as f64 - 1.0) / 2.0) * PITCH;
+        Point::new(x, self.baseline)
+    }
+
+    /// Height of the bar for `value` (`0..BAR_COUNT`); the smallest is
+    /// still visible.
+    fn height(self, value: usize) -> f64 {
+        (value + 1) as f64 / BAR_COUNT as f64 * self.max_height
+    }
+}
+
+/// Which rows a sort shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rows {
+    /// Only the main row, at full height.
+    One,
+    /// The main row, shrunk to make room for the scratch buffer's row
+    /// below it.
+    WithBuffer,
+}
+
+impl Rows {
+    /// The main row's layout.
+    fn main_row(self) -> RowLayout {
+        match self {
+            Rows::One => FULL_ROW,
+            Rows::WithBuffer => MAIN_ROW,
         }
     }
+}
+
+/// Note for `value`: taller bars play higher notes of the pentatonic
+/// scale. With more bars than scale notes, neighbouring values share one.
+fn bar_note(value: usize) -> u8 {
+    let degree = value * SCALE_NOTES / BAR_COUNT;
+    // `degree` is below `SCALE_NOTES`, so the octave fits in a `u8`.
+    let octave = (degree / PENTATONIC.len()) as u8;
+    LOWEST_NOTE + 12 * octave + PENTATONIC[degree % PENTATONIC.len()]
+}
+
+// endregion
+
+// region: Scene
+
+/// A place that holds one value: a slot of the main row, or of the scratch
+/// buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Loc {
+    Main(usize),
+    Buffer(usize),
+}
+
+/// The values being sorted and the bars that show them. Sorts call
+/// [`less`](Self::less), [`read`](Self::read), [`swap`](Self::swap) and
+/// [`move_value`](Self::move_value), and each call adds the step that
+/// shows it.
+struct Bars {
+    instrument: Instrument,
+    /// Bar `v` shows value `v`: 0 is the shortest, `BAR_COUNT - 1` the
+    /// tallest. So a value also names its bar.
+    bars: Vec<Handle<Rectangle>>,
+    /// The value in each main-row slot; `None` while it is in the buffer.
+    main: Vec<Option<usize>>,
+    /// The scratch buffer, as long as the main row and empty between sorts.
+    buffer: Vec<Option<usize>>,
+    /// Whether the buffer row is shown.
+    rows: Rows,
+    /// The current sort's steps, played `STEP` apart.
+    steps: Vec<Animation>,
+    /// The last comparison or read, held back until the next step: the swap
+    /// or move it decides joins it.
+    deciding: Option<Animation>,
+}
+
+impl Bars {
+    /// Adds the bars to `scene`, sorted, playing their notes on
+    /// `instrument`.
+    fn new(scene: &mut Scene, instrument: Instrument) -> Self {
+        let bars = (0..BAR_COUNT)
+            .map(|value| {
+                // Hue follows height, so sorted bars form a rainbow.
+                let color = hsl(
+                    360.0 * value as f32 / BAR_COUNT as f32,
+                    1.0,
+                    0.5,
+                );
+                // Anchored at the bottom, so a bar's position depends only
+                // on its slot and its height grows up from the baseline.
+                scene.add(
+                    Rectangle::new(BAR_WIDTH, FULL_ROW.height(value))
+                        .anchor(anchor::BOTTOM)
+                        .position(FULL_ROW.base(value))
+                        .fill(color),
+                )
+            })
+            .collect();
+        Self {
+            instrument,
+            bars,
+            main: (0..BAR_COUNT).map(Some).collect(),
+            buffer: vec![None; BAR_COUNT],
+            rows: Rows::One,
+            steps: Vec::new(),
+            deciding: None,
+        }
+    }
+
+    /// The place `at`, to change what it holds.
+    fn slot(&mut self, at: Loc) -> &mut Option<usize> {
+        match at {
+            Main(slot) => &mut self.main[slot],
+            Buffer(slot) => &mut self.buffer[slot],
+        }
+    }
+
+    /// The value at `at`.
+    ///
+    /// # Panics
+    ///
+    /// If `at` is empty because its value was moved away.
+    #[track_caller]
+    fn value(&self, at: Loc) -> usize {
+        let value = match at {
+            Main(slot) => self.main[slot],
+            Buffer(slot) => self.buffer[slot],
+        };
+        // Not `unwrap_or_else`: a closure would report its own line
+        // instead of the sort's.
+        let Some(value) = value else {
+            panic!("{at:?} is empty");
+        };
+        value
+    }
+
+    /// Lights bar `value` and plays its note. A bar lit again mid-fade
+    /// lights up from there and still fades back to its colour; notes
+    /// always ring out.
+    fn flash(&self, value: usize) -> Animation {
+        all([
+            self.bars[value]
+                .fill()
+                .to(WHITE)
+                .over(LIGHT_TIME)
+                .back()
+                .over(FADE_TIME)
+                .interrupt(),
+            self.instrument.note(bar_note(value)).over(NOTE_TIME),
+        ])
+    }
+
+    /// Slides bar `value` to `to`. A bar moved again mid-slide turns
+    /// towards its new place from wherever it is.
+    fn slide(&self, value: usize, to: Loc) -> Animation {
+        let base = match to {
+            Main(slot) => self.rows.main_row().base(slot),
+            Buffer(slot) => BUFFER_ROW.base(slot),
+        };
+        self.bars[value].position().to(base).interrupt()
+    }
+
+    /// Moves every bar to its slot and height in the current rows, over
+    /// `duration`. Only between sorts, while the buffer is empty.
+    fn relayout(&self, duration: Duration) -> Animation {
+        let row = self.rows.main_row();
+        all(self.main.iter().enumerate().map(|(slot, &value)| {
+            let value =
+                value.expect("the buffer is empty between sorts");
+            let rect = &self.bars[value];
+            all([
+                rect.position().to(row.base(slot)).over(duration),
+                rect.height().to(row.height(value)).over(duration),
+            ])
+        }))
+    }
+
+    /// Adds a comparison or read. It waits for the next step, in case that
+    /// is the swap or move it decides.
+    fn look(&mut self, animation: Animation) {
+        self.steps.extend(self.deciding.replace(animation));
+    }
+
+    /// Adds a swap or move, in the same step as the comparison or read
+    /// that decided it, if any.
+    fn act(&mut self, animation: Animation) {
+        let step = match self.deciding.take() {
+            Some(look) => all([look, animation]),
+            None => animation,
+        };
+        self.steps.push(step);
+    }
+}
+
+/// Sorts call these, and each call adds the step that shows it. The
+/// scratch buffer is as long as the main row and empty between sorts.
+impl Bars {
+    /// Number of slots in the main row, and in the buffer.
+    fn len(&self) -> usize {
+        self.main.len()
+    }
+
+    /// Whether the value in main slot `i` is smaller than the one in `j`.
+    /// Lights both.
+    #[track_caller]
+    fn less(&mut self, i: usize, j: usize) -> bool {
+        let (a, b) = (self.value(Main(i)), self.value(Main(j)));
+        self.look(all([self.flash(a), self.flash(b)]));
+        a < b
+    }
+
+    /// The value at `at`, to use as a key: its digits, or which counter it
+    /// adds to. Lights it.
+    #[track_caller]
+    fn read(&mut self, at: Loc) -> usize {
+        let value = self.value(at);
+        self.look(self.flash(value));
+        value
+    }
+
+    /// Swaps main slots `i` and `j`: their bars slide to each other's
+    /// slots.
+    #[track_caller]
+    fn swap(&mut self, i: usize, j: usize) {
+        // Nothing moves, and a bar can't slide to two places at once.
+        if i == j {
+            return;
+        }
+        self.main.swap(i, j);
+        let (a, b) = (self.value(Main(i)), self.value(Main(j)));
+        self.act(all([
+            self.slide(a, Main(i)),
+            self.slide(b, Main(j)),
+        ]));
+    }
+
+    /// Moves the value at `from` to the empty place `to`, and its bar with
+    /// it.
+    ///
+    /// # Panics
+    ///
+    /// If `from` is empty or `to` isn't, or if `to` is in the buffer and
+    /// the sort isn't listed in [`ALGORITHMS`] with `Rows::WithBuffer`.
+    #[track_caller]
+    fn move_value(&mut self, from: Loc, to: Loc) {
+        assert!(
+            self.rows == Rows::WithBuffer || matches!(to, Main(_)),
+            "this sort uses the buffer; list it with `Rows::WithBuffer`"
+        );
+        let Some(value) = self.slot(from).take() else {
+            panic!("{from:?} is empty");
+        };
+        let slot = self.slot(to);
+        assert!(slot.is_none(), "{to:?} is not empty");
+        *slot = Some(value);
+        let slide = self.slide(value, to);
+        // A comparison or read that decided this move already lit the bar.
+        if self.deciding.is_some() {
+            self.act(slide);
+        } else {
+            self.act(all([slide, self.flash(value)]));
+        }
+    }
+}
+
+/// Builds the scene, playing each lit bar's note on `instrument`.
+pub fn build_animation(instrument: &Instrument) -> CompiledScene {
+    let mut scene = Scene::new();
+    scene.set_background(Color::from_rgb8(12, 15, 23));
+    // Every move uses these unless it says otherwise. Ease-out starts at
+    // full speed: an interrupted slide restarts its curve, so with an
+    // ease-in curve a bar that keeps moving would barely move until its
+    // last step, then rush the whole way.
+    scene.defaults(MOVE_TIME, ease::cubic::ease_out);
+
+    let title = scene.add(
+        Text::new("Shuffling")
+            .position((-SPREAD / 2.0, 320.0))
+            .font_size(28.0)
+            .fill(WHITE),
+    );
+    scene.add(
+        Text::new(format!("{BAR_COUNT} bars"))
+            .position((-SPREAD / 2.0, 288.0))
+            .font_size(14.0)
+            .fill(WHITE),
+    );
+
+    let mut rng = SplitMix64(SEED);
+    let mut bars = Bars::new(&mut scene, instrument.clone());
+    let mut steps = Vec::new();
+    for &(name, sort, rows) in ALGORITHMS {
+        // Scatter the bars into a new order.
+        rng.shuffle(&mut bars.main);
+        steps.push(title.set_content("Shuffling"));
+        steps.push(bars.relayout(SHUFFLE_TIME));
+        steps.push(title.set_content(name));
+
+        // Sorts that use the scratch buffer show it as a row below the
+        // main one while they run.
+        let split = rows == Rows::WithBuffer;
+        if split {
+            bars.rows = Rows::WithBuffer;
+            steps.push(bars.relayout(SPLIT_TIME));
+        }
+        steps.push(wait(PAUSE_BEFORE));
+
+        sort(&mut bars);
+        // The last comparison may still be waiting for a swap.
+        bars.steps.extend(bars.deciding.take());
+        steps.push(flow(STEP, std::mem::take(&mut bars.steps)));
+        debug_assert!(
+            bars.main.iter().copied().eq((0..BAR_COUNT).map(Some)),
+            "{name} left the bars unsorted"
+        );
+
+        if split {
+            bars.rows = Rows::One;
+            steps.push(bars.relayout(SPLIT_TIME));
+        }
+
+        // Light the sorted bars left to right: a climb up the scale.
+        steps.push(wait(ms(200)));
+        let sweep = (0..BAR_COUNT).map(|value| bars.flash(value));
+        steps.push(flow(SWEEP_STEP, sweep));
+        steps.push(wait(PAUSE_AFTER));
+    }
+    scene.compile(steps)
+}
+
+// endregion
+
+/// A soft sine: a quick attack, then it settles to 40% while held and
+/// fades over 100 ms once released. Scaled down because many notes
+/// overlap.
+pub fn sine_instrument() -> Instrument {
+    Instrument::synth(|hz| {
+        VOLUME * (sine_hz(hz) * adsr_live(0.005, 0.05, 0.4, 0.1))
+    })
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    Window::new("MotionGfx | Sorting", (1280.0, 720.0))
+        .audio()
+        .run(build_animation(&sine_instrument()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "support/headless.rs"]
+mod headless;
+
+#[test]
+fn builds_and_samples_headlessly() {
+    headless::check(build_animation(&sine_instrument()));
 }

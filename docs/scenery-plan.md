@@ -29,7 +29,7 @@ instructions to build them.
 
 | Question | Decision |
 | --- | --- |
-| How targets are stored | A new core `Target<T>` (`To`, `Offset`, `Multiply`, later `Back`, `Custom`) behind every action. Additive: the `Action<T>` closure trait and existing methods stay, so Bevy and examples don't break. |
+| How targets are stored | Unchanged: closures. Returns (`.back()`) are actions without a closure, resolved while baking. A data form of `.to()` is deferred; see "MotionGfx changes". |
 | `.back()` semantics | Returns to the value the property would have settled at without this animation. Resolved while baking. Sampling doesn't change. |
 | `.wait(d)` | Sugar for `chain([self, wait(d)])`; the counterpart of `.delay(d)`. |
 | Reactivity in `computed` | Stays as Rust closures. A data expression form only arrives with a node graph or scripting language. |
@@ -57,7 +57,7 @@ instructions to build them.
 ```
 MotionGfx (agnostic of any world)
   motiongfx_interp     interpolation, springs                      no_std
-  motiongfx            timeline, Target<T>, bake, sample           no_std
+  motiongfx            timeline, bake (incl. returns), sample     no_std
   motiongfx_authoring  Animation, Scene<M>, signals, bindings
   motiongfx_scene      serialisable animation documents
 
@@ -120,144 +120,37 @@ proves this with every change.
 
 ## MotionGfx changes
 
-### Data targets (phase 1)
+### `.back()` and `.wait()` (phases 1-2)
 
-Today every action is a `Box<dyn Fn(&T) -> T>`. Even `.to(v)` becomes
-`move |_| v.clone()`.
+Designed in [back.md](back.md): where a property returns to (its settled
+value, also after interrupts), the additive core API (`back`,
+`back_builder`, `TrackFragment::with_back`), how baking resolves it, the
+authoring syntax and the tests.
 
-**Constraint: upstreamable.** The core change has to be mergeable upstream:
-no breaking change for `bevy_motiongfx` or existing examples, a clean API,
-and measured evidence. Two findings shape the design (both checked with
-small `rustc` programs):
+Fixed targets were later added in their own column, next to closures
+(`TimelineBuilder::to`); see [back.md](back.md) for what shipped and the
+measurements. Findings from the first attempt, a `Target` enum per action,
+so they need not be rediscovered:
 
-- A closure passed through `impl Into<X>` loses its inferred signature:
-  `|x| x + 10.0` stops compiling ("implementation of `Fn` is not general
-  enough") and needs `|x: &f32|`. So the existing methods must keep their
-  direct closure bounds; replacing them with one generic entry point would
-  break every closure call site (18 in the Bevy examples alone).
-- `Box<dyn Action<T>>` already implements `Fn(&T) -> T`, so everything that
-  produces closures today (including `motiongfx_scene`'s registry and the
-  Bevy scene backend) can feed the new storage unchanged.
+- `.back()` doesn't need it: core stores returns without a closure and
+  resolves them while baking.
+- Its only measured gain was about 6% of build time for authored scenes
+  (one heap allocation per captured value, at compile, never per frame). A
+  closure that captures nothing already allocates nothing, so direct core
+  users with inline constants gain nothing.
+- Offset and multiply can't be data in core: their operand is often a
+  different type from the field (a `Point` plus a tuple), so storing them
+  means a column per type pair and dynamic dispatch again. They stay
+  closures; documents describe them through `motiongfx_scene`'s named ops.
+- Storing an enum of target kinds per action pads every closure entry to
+  the largest kind (measured: +8 bytes for small types, +40 for `Affine`).
+  A future closure-free kind belongs in its own column.
+- Making core targets clonable with `Arc` regressed building with
+  capture-less closures by 10-16%: `Arc::new` always allocates, while a
+  boxed zero-sized closure doesn't.
 
-So phase 1 is **additive**: the `Action<T>` trait and every existing method
-(`act`, `act_step`, `act_builder`, `spring`) stay as they are. Storage
-changes underneath them, and one method adds the data path:
-
-```rust
-/// What a change sets its property to, worked out from the start value
-/// while baking.
-#[derive(Clone)]
-pub struct Target<T>(Repr<T>);
-
-#[derive(Clone)]
-enum Repr<T> {
-    To(T),
-    Offset { by: T, add: fn(&T, &T) -> T },
-    Multiply { by: T, mul: fn(&T, &T) -> T },
-    Custom(Arc<dyn Fn(&T) -> T + Send + Sync>),
-}
-
-impl<T> Target<T> {
-    pub fn to(value: T) -> Self;
-    pub fn offset(by: T) -> Self where T: Clone + Add<Output = T>;
-    pub fn multiply(by: T) -> Self where T: Clone + Mul<Output = T>;
-    pub fn custom(f: impl Fn(&T) -> T + Send + Sync + 'static) -> Self;
-    pub fn kind(&self) -> TargetKind<'_, T>;   // To(&T), Offset(&T), Multiply(&T), Custom
-}
-
-// TimelineBuilder
-b.act(id, path!(Bar.x), |x| x + 10.0);              // unchanged: stored as Custom
-b.change(id, path!(Bar.x), Target::to(5.0));        // new: data, no allocation
-b.change(id, path!(Bar.x), Target::offset(10.0));
-```
-
-- Names: `Target<T>` in core, built with lower-case constructors
-  (`Target::to(v)`), since a public enum's variants would fix its
-  representation. In the fork's authoring crate, the handle that
-  `rect.fill()` returns (today `Target<I, S, T, F>`) becomes `Property`,
-  and today's `Property<I, S, T>` (a field chosen at runtime through a
-  `Path`) becomes `PathProperty`. Examples name neither type, so authored
-  code doesn't change.
-- The representation is private: constructors carry the bounds (`Add`,
-  `Mul`) instead of the type, the `fn` pointers capture `<T as Add>::add`
-  where the bound is known, and `kind()` is the read-only view for editors
-  and serialisation. Equality never compares `fn` pointers.
-- `ActionStorage<T>` (a public struct nothing outside core uses) holds a
-  `Target<T>`. `get_action` keeps returning something callable.
-- Authoring's `.to`, `.set`, `.offset` and `.multiply` use the data path;
-  `.to_with(|x| ..)` uses `Custom`.
-- `motiongfx_scene`: additive too. Built-in ops (`To`, `Offset`,
-  `Multiply`) compile straight to `Target` values; `register_op` keeps its
-  signature for custom ops, so the Bevy backend is untouched.
-- Check sizes: `Target<[f32; 4]>` is 24 bytes in the prototype, inline,
-  with no heap allocation for constant targets.
-
-Evidence for the PR:
-
-- **Same-binary comparison**: `motiongfx/benches/action_storage.rs` gains
-  data variants of its `build`, `bake` and `scrub` scenes beside the closure
-  ones, so closure vs data is compared in one run without cross-build noise.
-- **No regression**: A/B of the existing closure benches against a baseline
-  saved before the change, through `scripts/bench.ps1`.
-- **Allocation counts**: a test with a counting allocator shows constant
-  targets allocate nothing.
-- `scrub` should not move (sampling never reads targets); it doubles as a
-  control.
-- Upstream CI checks the Bevy crates; locally they stay unbuilt unless
-  explicitly approved for the PR.
-
-If the measured gain is small, the PR's case is what data enables (phase 2's
-`.back()`, inspection, `motiongfx_scene` without double boxing), with
-evidence of no regression. Phase 1 and phase 2 may go upstream as one PR for
-that reason.
-
-### `.back()` and `.wait()` (phase 2)
-
-```rust
-fill.to(WHITE).over(LIGHT_TIME).back().over(FADE_TIME).interrupt()
-fill.to(WHITE).wait(ms(150)).back()
-all([others.opacity().to(0.2), title.scale().to(1.2)]).wait(s(1)).back()
-```
-
-Semantics:
-
-- `.back()` returns every property the animation touched to its settled
-  value, all at once, after the whole animation ends. It doesn't replay a
-  chain backwards. Sounds and markers inside are left alone.
-- **Settled value**: the value the property would have reached without this
-  animation. With no interrupt, that is its start value. If it interrupted an
-  earlier group, it is where that group would have finished. If that group
-  ended in a `.back()`, that is its own settled value, and so on back.
-- `.over()` and `.ease()` after `.back()` set the return's timing. Without
-  them the return copies the timing of the way there.
-- `.interrupt()` stays explicit. Retriggering without it remains a compile
-  error at the author's line.
-- `.wait(d)` is `chain([self, wait(d)])`.
-
-Implementation:
-
-- Authoring: `Node::Back(Box<Animation>, Timing)`. It lowers to the inner
-  animation followed by one `Target::Back` clip per property touched, all in
-  one interrupt group, so `drop_taken_over` already drops a pending return
-  when a new flash takes over.
-- Core, `cut_interrupted`: also record which group took over from which on
-  each field, and keep the dropped clips' IDs (their actions are needed to
-  replay where an interrupted group would have finished).
-- Core, `bake_clip`: when a group's first clip on a field bakes, compute its
-  settled value (replay the group it took over from, or use that group's
-  settled value if it ends in `.back()`; otherwise the current value). An
-  `Target::Back` clip's segment ends at it. The extra work only happens for
-  interrupting groups that contain a `.back()`.
-- Sampling doesn't change: a return clip is an ordinary `Segment` once baked,
-  so arbitrary-time sampling and backward seeks keep working.
-
-Tests: retrigger during the way there, the hold and the return; interrupt
-chains three deep; backward seeks; `.back()` on `all`; springs; relative
-targets inside an interrupted group. Docs: a section in `interruption.md`.
-A/B core benches.
-
-Open: whether a spring's return should reuse its parameters (needs a visual
-check).
+It can return as one more closure-free action kind, next to returns, if
+build time starts to matter (for example hot reload recompiling often).
 
 ### Sorting flash (phase 3)
 
@@ -735,8 +628,8 @@ as a whole module, when the crates split.
 
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
-| 1 | Data targets (`Target<T>`), additive; `motiongfx_scene` built-in ops compile to it | `motiongfx`, `motiongfx_authoring`, `motiongfx_scene` | No box for constant targets; sizes checked; setup A/B measured |
-| 2 | `.back()`, `.wait()` | `motiongfx`, `motiongfx_authoring` | Tests listed above; `interruption.md` updated; core A/B measured |
+| 1 | `.back()` in core: returns resolved while baking ([back.md](back.md)) | `motiongfx` | Core tests in back.md; Bevy crates unchanged and passing; core A/B measured |
+| 2 | `.back()` and `.wait()` in authoring | `motiongfx_authoring`, `motiongfx_2d` | Authoring tests in back.md; `interruption.md` updated |
 | 3 | Sorting flash on `.back()` | example | `glow` and `Bar` removed; sorting bench A/B |
 | 4 | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `motiongfx_authoring` | Misuse is a compile error; no behaviour change |
 | 5 | Dense sampling plan in core: lens, subject, ease and interpolation resolved once when compiling, sorted by source type and field | `motiongfx` | Sampling A/B measured; backward seeks still tested |

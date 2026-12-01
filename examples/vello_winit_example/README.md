@@ -14,7 +14,7 @@ scrubbing controls from `vello_winit_motiongfx`:
 | `lissajous` | Lissajous table | Procedural path construction, reactive reference dots, nested timing, one-time grid intro and a looping curve chapter |
 | `procedural_wave_low_level` | Custom host integration | Direct Vello drawing from preview time; no MotionGfx timeline, with shared pause/seek controls |
 | `insertion_sort` | Canvas Commons sorting | Procedural creation, nested position targets, moving text labels, discrete pass captions |
-| `sorting` | Sorting visualizer | Coloured bars; ten sorting algorithms run at build time, animating each compare, swap and buffer move as it happens, with signal-driven highlights |
+| `sorting` | Sorting visualizer | Coloured bars; ten sorting algorithms run at build time, animating each compare, swap and buffer move as it happens; highlights return with `.back()` |
 | `insertion_sort_low_level` | Previous annotated version | Same sorting choreography using raw MotionGfx and Vello calls |
 | `commit_graph` | Canvas Commons commit graph | A reusable circle/ring component, path reveal, staggered back easing, ordinary ring scale/opacity tracks |
 | `moving_square` | Manim `MovingAround` | Typed property handles, sequential translation, fill interpolation, relative scale, and rotation |
@@ -154,8 +154,8 @@ they start (shrinking the main row) and close it when they finish.
 
 Bar `v` always shows value `v`, so a value also names its bar. Bars are
 anchored at their bottom edge, so a bar's position depends only on its slot.
-A bar's fill is its colour mixed towards white by a `glow` signal, and a
-flash animates `glow`. Slides and flashes are marked `.interrupt()` and
+A flash is `fill().to(WHITE).back()`: it lights the bar white, then returns
+it to its colour. Slides and flashes are marked `.interrupt()` and
 don't hold up the next step, so a bar lit again mid-fade lights up from
 there and a bar moved again mid-slide turns towards its new place from
 wherever it is.

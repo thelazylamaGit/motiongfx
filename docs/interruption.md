@@ -167,6 +167,12 @@ uninterrupted path do less work, so the improvements are run-to-run noise;
 the one regression (+2.3%) is well inside the same noise. Conclusion: no
 measurable cost for scenes that don't interrupt.
 
+## Returning after an interruption
+
+`.back()` and core's `TrackFragment::with_back` use the takeovers recorded
+here (each clip cut or dropped, and by which group) to return a property to
+where it would have settled, also across retriggers. See [back.md](back.md).
+
 ## Phase 2: aliasing paths
 
 Decided semantics: `position.x` interrupting `position` cuts only the `x`
