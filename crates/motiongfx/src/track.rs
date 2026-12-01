@@ -4,7 +4,7 @@ use core::time::Duration;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use field_path::field::UntypedField;
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashSet;
 use nonempty::NonEmpty;
 
 use crate::action::{
@@ -13,6 +13,12 @@ use crate::action::{
 use crate::sequence::Sequence;
 #[cfg(feature = "diagnostics")]
 use crate::time::Range;
+
+mod returns;
+mod sequences;
+use returns::Takeover;
+pub(crate) use returns::{Base, Capture, Returns};
+use sequences::Sequences;
 
 /// Identifies a [cue](TrackFragment::cue): a point in time that the
 /// combinators shift along with the clips around it. Core gives it no
@@ -63,13 +69,15 @@ pub fn chain(
     let mut chain_duration = track.duration;
 
     for mut other_track in tracks_iter {
-        for (key, mut other_sequence) in other_track.sequences.drain()
+        for (key, mut other_sequence) in
+            core::mem::take(&mut other_track.sequences).into_entries()
         {
             other_sequence.delay(chain_duration);
-            track = track.upsert_sequence(key, other_sequence);
+            track.sequences.push(key, other_sequence);
         }
         track.take_cues(other_track.cues, chain_duration);
         track.interrupting.append(&mut other_track.interrupting);
+        track.returns.append(&mut other_track.returns);
 
         chain_duration =
             chain_duration.saturating_add(other_track.duration);
@@ -92,11 +100,14 @@ pub fn all(
     for mut other_track in tracks_iter {
         max_duration = max_duration.max(other_track.duration);
 
-        for (key, other_sequence) in other_track.sequences.drain() {
-            track = track.upsert_sequence(key, other_sequence);
+        for (key, other_sequence) in
+            core::mem::take(&mut other_track.sequences).into_entries()
+        {
+            track.sequences.push(key, other_sequence);
         }
         track.take_cues(other_track.cues, Duration::ZERO);
         track.interrupting.append(&mut other_track.interrupting);
+        track.returns.append(&mut other_track.returns);
     }
 
     track.duration = max_duration;
@@ -116,11 +127,14 @@ pub fn any(
     for mut other_track in tracks_iter {
         min_duration = min_duration.min(other_track.duration);
 
-        for (key, other_sequence) in other_track.sequences.drain() {
-            track = track.upsert_sequence(key, other_sequence);
+        for (key, other_sequence) in
+            core::mem::take(&mut other_track.sequences).into_entries()
+        {
+            track.sequences.push(key, other_sequence);
         }
         track.take_cues(other_track.cues, Duration::ZERO);
         track.interrupting.append(&mut other_track.interrupting);
+        track.returns.append(&mut other_track.returns);
     }
 
     track.duration = min_duration;
@@ -145,12 +159,15 @@ pub fn flow(
             .saturating_add(other_track.duration)
             .max(final_duration);
 
-        for (key, mut sequence) in other_track.sequences {
+        for (key, mut sequence) in
+            other_track.sequences.into_entries()
+        {
             sequence.delay(flow_delay);
-            track = track.upsert_sequence(key, sequence);
+            track.sequences.push(key, sequence);
         }
         track.take_cues(other_track.cues, flow_delay);
         track.interrupting.extend(other_track.interrupting);
+        track.returns.extend(other_track.returns);
     }
 
     track.duration = final_duration;
@@ -163,7 +180,7 @@ pub fn delay(
     delay: Duration,
     mut track: TrackFragment,
 ) -> TrackFragment {
-    for sequence in track.sequences.values_mut() {
+    for sequence in track.sequences.sequences_mut() {
         sequence.delay(delay);
     }
     for (_, time) in &mut track.cues {
@@ -175,7 +192,7 @@ pub fn delay(
 }
 
 pub struct TrackFragment {
-    sequences: HashMap<ActionKey, Sequence>,
+    sequences: Sequences,
     duration: Duration,
     /// Cued points in time, relative to this fragment's start. Shifted
     /// by the combinators exactly like clips. Empty (no allocation) in
@@ -186,6 +203,11 @@ pub struct TrackFragment {
     /// group's smallest clip ID); see [`Self::interrupting`]. Empty (no
     /// allocation) in fragments that don't interrupt.
     interrupting: Vec<(ActionId, ActionId)>,
+    /// Return clips, each with its anchor: the earliest clip on the same
+    /// field of the fragment it returns from, or `None` if that fragment
+    /// doesn't change the field. See [`Self::with_back`]. Empty (no
+    /// allocation) in fragments without returns.
+    returns: Vec<(ActionId, Option<ActionId>)>,
 }
 
 impl TrackFragment {
@@ -199,19 +221,21 @@ impl TrackFragment {
 
     pub fn new() -> Self {
         Self {
-            sequences: HashMap::new(),
+            sequences: Sequences::Empty,
             duration: Duration::ZERO,
             cues: Vec::new(),
             interrupting: Vec::new(),
+            returns: Vec::new(),
         }
     }
 
     pub fn single(key: ActionKey, clip: ActionClip) -> Self {
         Self {
             duration: clip.duration,
-            sequences: [(key, Sequence::new(clip))].into(),
+            sequences: Sequences::One(key, Sequence::new(clip)),
             cues: Vec::new(),
             interrupting: Vec::new(),
+            returns: Vec::new(),
         }
     }
 
@@ -221,10 +245,11 @@ impl TrackFragment {
     /// its own slot.
     pub fn cue(id: CueId) -> Self {
         Self {
-            sequences: HashMap::new(),
+            sequences: Sequences::Empty,
             duration: Duration::ZERO,
             cues: alloc::vec![(id, Duration::ZERO)],
             interrupting: Vec::new(),
+            returns: Vec::new(),
         }
     }
 
@@ -255,10 +280,11 @@ impl TrackFragment {
     /// yet.
     pub fn silent(duration: Duration) -> Self {
         Self {
-            sequences: HashMap::new(),
+            sequences: Sequences::Empty,
             duration,
             cues: Vec::new(),
             interrupting: Vec::new(),
+            returns: Vec::new(),
         }
     }
 
@@ -280,8 +306,8 @@ impl TrackFragment {
     pub fn interrupting(mut self) -> Self {
         let group = self
             .sequences
-            .values()
-            .flat_map(|sequence| sequence.clips.iter())
+            .iter()
+            .flat_map(|(_, sequence)| sequence.clips.iter())
             .map(|clip| clip.id)
             .min();
         let Some(group) = group else {
@@ -289,19 +315,98 @@ impl TrackFragment {
         };
         self.interrupting = self
             .sequences
-            .values()
-            .flat_map(|sequence| sequence.clips.iter())
+            .iter()
+            .flat_map(|(_, sequence)| sequence.clips.iter())
             .map(|clip| (clip.id, group))
             .collect();
         self
     }
 
+    /// Runs `returns` after this fragment, each clip returning its field to
+    /// the value it would have settled at without this fragment. Make the
+    /// return clips with
+    /// [`TimelineBuilder::back`](crate::timeline::TimelineBuilder::back).
+    ///
+    /// The settled value is, in order of preference:
+    ///
+    /// 1. if this fragment took over the field from an earlier
+    ///    interrupting fragment that returns there too, where that one
+    ///    returns to;
+    /// 2. otherwise, if it cut a clip mid-way, that clip's end;
+    /// 3. otherwise, the field's value when this fragment starts on it.
+    ///
+    /// So a highlight that retriggers while the previous one is running
+    /// still returns to the value from before the first. Mark the result
+    /// [`interrupting`](Self::interrupting) to let it take over. A return
+    /// on a field this fragment doesn't change returns to its own start
+    /// value.
+    ///
+    /// "Starts on it" counts changes to any overlapping field: returning
+    /// `position` after this fragment changed `position.x` and then
+    /// `position` goes back to `position` from before both.
+    #[must_use = "This method consumes the fragment and returns a new one."]
+    pub fn with_back(self, returns: TrackFragment) -> TrackFragment {
+        // Each field's earliest clip in this fragment, sorted by key. Keys
+        // sort by subject first, so a subject's fields are one run, found
+        // by binary search: `.back()` over a group of a thousand fields
+        // stays cheap. A field may appear in several entries until
+        // compiled; sorting by (key, start, id) and keeping the first of
+        // each key picks its earliest clip.
+        let mut earliest = self
+            .sequences
+            .iter()
+            .flat_map(|(key, sequence)| {
+                sequence
+                    .clips
+                    .iter()
+                    .map(move |clip| (*key, clip.start, clip.id))
+            })
+            .collect::<Vec<_>>();
+        earliest.sort_unstable();
+        earliest.dedup_by_key(|&mut (key, ..)| key);
+
+        let anchors = returns
+            .sequences
+            .iter()
+            .flat_map(|(key, sequence)| {
+                // The earliest change to this field or any overlapping
+                // field of the same subject.
+                let subject =
+                    earliest.partition_point(|(own, ..)| {
+                        own.subject_id() < key.subject_id()
+                    });
+                let anchor = earliest[subject..]
+                    .iter()
+                    .take_while(|(own, ..)| {
+                        own.subject_id() == key.subject_id()
+                    })
+                    .filter(|(own, ..)| {
+                        own.field().source_id()
+                            == key.field().source_id()
+                            && paths_alias(
+                                own.field().field_path(),
+                                key.field().field_path(),
+                            )
+                    })
+                    .min_by_key(|&&(_, start, id)| (start, id))
+                    .map(|&(.., id)| id);
+                sequence
+                    .clips
+                    .iter()
+                    .map(move |clip| (clip.id, anchor))
+            })
+            .collect::<Vec<_>>();
+        let mut fragment = chain([self, returns]);
+        fragment.returns.extend(anchors);
+        fragment
+    }
+
     /// Updates or inserts a [`Sequence`] in a track.
     ///
-    /// If the [`ActionKey`] already exists, this method appends the
-    /// clips of the `new_sequence` to the existing sequence.
-    /// If the [`ActionKey`] does not exist, a new entry is created
-    /// for the `new_sequence`.
+    /// If the [`ActionKey`] already exists, the clips of the
+    /// `new_sequence` are appended to its sequence when the track
+    /// compiles. If it does not exist, a new entry is created for the
+    /// `new_sequence`.
     ///
     /// This method consumes `self` and returns a modified instance,
     /// following a builder pattern.
@@ -315,21 +420,12 @@ impl TrackFragment {
         key: ActionKey,
         new_sequence: Sequence,
     ) -> Self {
-        match self.sequences.get_mut(&key) {
-            Some(sequence) => {
-                sequence.extend(new_sequence);
-            }
-            None => {
-                self.sequences.insert(key, new_sequence);
-            }
-        }
-
+        self.sequences.push(key, new_sequence);
         self
     }
 
     pub fn compile(self) -> Track {
-        let mut sequences =
-            self.sequences.into_iter().collect::<Vec<_>>();
+        let mut sequences = self.sequences.merged();
 
         // Before anything reads a sequence's first/last clip as its
         // start/end, and before cutting, which compares neighbours.
@@ -339,9 +435,40 @@ impl TrackFragment {
             sequence.sort_by_start();
         }
 
+        // Returns need every clip's field and group, including clips that
+        // cutting is about to drop. Tracks without returns skip all of it.
+        let return_context = (!self.returns.is_empty()).then(|| {
+            let mut keys = sequences
+                .iter()
+                .flat_map(|(key, sequence)| {
+                    sequence
+                        .clips
+                        .iter()
+                        .map(move |clip| (clip.id, *key))
+                })
+                .collect::<Vec<_>>();
+            keys.sort_unstable_by_key(|&(id, _)| id);
+            let mut groups = self.interrupting.clone();
+            groups.sort_unstable();
+            (keys, groups)
+        });
+
         // Cut first, so a clip an interrupting clip takes over from no
         // longer overlaps it and is not reported as a conflict.
-        let cuts = cut_interrupted(&mut sequences, self.interrupting);
+        let (cuts, takeovers) = cut_interrupted(
+            &mut sequences,
+            self.interrupting,
+            return_context.is_some(),
+        );
+        let returns = match return_context {
+            Some((keys, groups)) => returns::resolve(
+                &self.returns,
+                &keys,
+                &groups,
+                &takeovers,
+            ),
+            None => Returns::default(),
+        };
 
         #[cfg(feature = "diagnostics")]
         let conflicts = resolve_conflicts(&mut sequences);
@@ -361,6 +488,7 @@ impl TrackFragment {
                 clip_arena: Box::new([]),
                 cut_progress: Box::new([]),
                 bake_order: Box::new([]),
+                returns,
                 #[cfg(feature = "diagnostics")]
                 conflicts,
                 cues,
@@ -450,6 +578,7 @@ impl TrackFragment {
             clip_arena,
             cut_progress,
             bake_order,
+            returns,
             #[cfg(feature = "diagnostics")]
             conflicts,
             cues,
@@ -493,13 +622,18 @@ type ConflictReport = ();
 /// when the next one is marked interrupting and starts strictly inside
 /// it. Clips that start together, or that still overlap after cutting,
 /// are left for `resolve_conflicts`.
+///
+/// Returns each cut clip with the fraction it keeps, and, if `record`,
+/// every clip taken over (cut or dropped) for working out returns.
 fn cut_interrupted(
     sequences: &mut [(ActionKey, Sequence)],
     mut interrupting: Vec<(ActionId, ActionId)>,
-) -> Vec<(ActionId, f32)> {
+    record: bool,
+) -> (Vec<(ActionId, f32)>, Vec<Takeover>) {
     let mut cuts = Vec::new();
+    let mut takeovers = Vec::new();
     if interrupting.is_empty() {
-        return cuts;
+        return (cuts, takeovers);
     }
     interrupting.sort_unstable();
 
@@ -529,7 +663,12 @@ fn cut_interrupted(
     // Scratch buffers reused across sequences.
     let mut scratch = Scratch::default();
     for (_, sequence) in sequences.iter_mut() {
-        drop_taken_over(sequence, &started, &mut scratch);
+        drop_taken_over(
+            sequence,
+            &started,
+            &mut scratch,
+            record.then_some(&mut takeovers),
+        );
         for index in 1..sequence.len() {
             let clip = sequence.clips[index];
             if group_of(clip.id).is_none() {
@@ -545,10 +684,17 @@ fn cut_interrupted(
                     as f32;
                 previous.duration = kept;
                 cuts.push((previous.id, progress));
+                if record {
+                    takeovers.push(Takeover {
+                        by: clip.id,
+                        from: previous.id,
+                        cut: true,
+                    });
+                }
             }
         }
     }
-    cuts
+    (cuts, takeovers)
 }
 
 /// Drops each clip of an interrupting group that starts while (or as) a
@@ -561,11 +707,13 @@ fn cut_interrupted(
 /// `started` gives an interrupting clip's group start, or `None` for a
 /// clip that doesn't interrupt, which is never dropped. `sequence` must
 /// be sorted by start. Clips of the latest-starting group are never
-/// dropped, so the sequence stays non-empty.
+/// dropped, so the sequence stays non-empty. Each dropped clip is added
+/// to `takeovers`, if given, with the running clip that took it over.
 fn drop_taken_over(
     sequence: &mut Sequence,
     started: &impl Fn(ActionId) -> Option<Duration>,
     scratch: &mut Scratch,
+    mut takeovers: Option<&mut Vec<Takeover>>,
 ) {
     let Scratch {
         clips,
@@ -591,7 +739,19 @@ fn drop_taken_over(
             let Some(group_start) = started(clip.id) else {
                 continue;
             };
-            if running.iter().any(|&(_, other)| group_start < other) {
+            // The latest-starting group running has taken over.
+            let taker = running
+                .iter()
+                .filter(|&&(_, other)| group_start < other)
+                .max_by_key(|&&(_, other)| other);
+            if let Some(&(taker, _)) = taker {
+                if let Some(takeovers) = takeovers.as_deref_mut() {
+                    takeovers.push(Takeover {
+                        by: taker.id,
+                        from: clip.id,
+                        cut: false,
+                    });
+                }
                 dropped.push(clip.id);
                 running.retain(|(running, _)| running.id != clip.id);
             }
@@ -820,6 +980,9 @@ pub struct Track {
     /// `clip_arena` indices in start-time order, ties by `ActionId`.
     bake_order: Box<[u32]>,
 
+    /// Where each return goes; see [`TrackFragment::with_back`].
+    returns: Returns,
+
     /// Clips this track dropped to resolve overlapping actions on
     /// aliasing field paths.
     #[cfg(feature = "diagnostics")]
@@ -904,6 +1067,11 @@ impl Track {
         })
     }
 
+    /// Where this track's returns go, read while baking.
+    pub(crate) fn returns(&self) -> &Returns {
+        &self.returns
+    }
+
     #[inline]
     pub fn duration(&self) -> Duration {
         self.duration
@@ -983,6 +1151,24 @@ mod tests {
 
     use super::*;
 
+    /// The clips of `key` in `track`, merged as compiling merges them.
+    fn sequence_of(
+        track: &TrackFragment,
+        key: ActionKey,
+    ) -> Sequence {
+        let mut parts = track
+            .sequences
+            .iter()
+            .filter(|(own, _)| **own == key)
+            .map(|(_, sequence)| sequence.clone());
+        let mut sequence =
+            parts.next().expect("the fragment animates the key");
+        for part in parts {
+            sequence.extend(part);
+        }
+        sequence
+    }
+
     #[derive(
         Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
     )]
@@ -1033,7 +1219,7 @@ mod tests {
             // Similar key with the first sequence.
             .upsert_sequence(k1, DUMMY_SEQ.clone());
 
-        assert_eq!(track.sequences.len(), 3);
+        assert_eq!(track.sequences.merged().len(), 3);
     }
 
     #[test]
@@ -1044,7 +1230,7 @@ mod tests {
         let track = [track1, track2].ord_chain();
 
         assert_eq!(track.duration, cs(300));
-        let seq_b = &track.sequences[&key("b")];
+        let seq_b = &sequence_of(&track, key("b"));
         // `seq_b` should be delayed by 1.0 (duration of `track1`).
         assert_eq!(seq_b.start(), cs(100));
     }
@@ -1076,7 +1262,7 @@ mod tests {
 
         // 0.5 delay + 1.0 duration
         assert_eq!(track.duration, cs(150));
-        let seq_b = &track.sequences[&key("b")];
+        let seq_b = &sequence_of(&track, key("b"));
         // `seq_b` should be delayed by 0.5
         assert_eq!(seq_b.start(), cs(50));
     }
@@ -1148,7 +1334,7 @@ mod tests {
         let track = TrackFragment::single(key("a"), clip(200));
 
         let track = delay(cs(150), track);
-        let seq_a = &track.sequences[&key("a")];
+        let seq_a = &sequence_of(&track, key("a"));
 
         assert_eq!(seq_a.start(), cs(150));
         assert_eq!(seq_a.end(), cs(350));
@@ -1170,7 +1356,7 @@ mod tests {
                 .ord_chain();
 
         assert_eq!(track.duration, cs(450));
-        assert_eq!(track.sequences[&key("a")].end(), cs(450));
+        assert_eq!(sequence_of(&track, key("a")).end(), cs(450));
     }
 
     /// Chaining durations that have no exact `f32` representation used
@@ -1188,7 +1374,7 @@ mod tests {
         let track = tracks.ord_chain();
 
         assert_eq!(track.duration, cs(100));
-        assert_eq!(track.sequences[&key("a")].end(), cs(100));
+        assert_eq!(sequence_of(&track, key("a")).end(), cs(100));
     }
 
     /// `Track::duration` must always be reachable by the playhead, so
@@ -1654,10 +1840,7 @@ mod tests {
                         .upsert_sequence(key, Sequence::new(clip));
                 }
 
-                let mut sequences = fragment
-                    .sequences
-                    .into_iter()
-                    .collect::<Vec<_>>();
+                let mut sequences = fragment.sequences.merged();
                 let expected = all_pairs_dropped(&sequences);
                 resolve_conflicts(&mut sequences);
 

@@ -13,7 +13,7 @@ use super::id_registry::{
 };
 use super::{
     Action, ActionClip, ActionKey, ActionStorage, EaseStorage,
-    InterpFn, InterpStorage, Segment, UntypedSubjectId,
+    FixedTarget, InterpFn, InterpStorage, Segment, UntypedSubjectId,
 };
 use crate::ThreadSafe;
 use crate::resources::Resources;
@@ -63,8 +63,51 @@ impl ActionTable {
         I: SubjectId,
         T: ThreadSafe,
     {
-        let field = field.into();
+        let (id, key) = self.insert_key(target, field.into());
+        self.table.insert(id, ActionStorage::new(action));
+        self.builder(id, key)
+    }
 
+    /// Adds an action that changes `field` of `target` to `value`, stored
+    /// as data rather than a closure.
+    pub fn add_to<I, T>(
+        &mut self,
+        target: I,
+        field: impl Into<UntypedField>,
+        value: T,
+    ) -> ActionBuilder<'_, T>
+    where
+        I: SubjectId,
+        T: ThreadSafe,
+    {
+        let (id, key) = self.insert_key(target, field.into());
+        self.table.insert(id, FixedTarget(value));
+        self.builder(id, key)
+    }
+
+    /// Adds an action that returns `field` of `target` to the value it
+    /// would have settled at. It has no target of its own: baking sets
+    /// its end; see
+    /// [`TrackFragment::with_back`](crate::track::TrackFragment::with_back).
+    pub fn add_back<I, T>(
+        &mut self,
+        target: I,
+        field: impl Into<UntypedField>,
+    ) -> ActionBuilder<'_, T>
+    where
+        I: SubjectId,
+        T: ThreadSafe,
+    {
+        let (id, key) = self.insert_key(target, field.into());
+        self.builder(id, key)
+    }
+
+    /// A new action's ID and key, with the key stored.
+    fn insert_key<I: SubjectId>(
+        &mut self,
+        target: I,
+        field: UntypedField,
+    ) -> (ActionId, ActionKey) {
         let uid = self
             .resources
             .get_or_insert_with(IdRegistry::new)
@@ -77,8 +120,14 @@ impl ActionTable {
             ActionKey::new(UntypedSubjectId::new::<I>(uid), field);
         let id = self.id_gen.new_id();
         self.table.insert_by_column(id, key, self.key_col);
-        self.table.insert(id, ActionStorage::new(action));
+        (id, key)
+    }
 
+    fn builder<T>(
+        &mut self,
+        id: ActionId,
+        key: ActionKey,
+    ) -> ActionBuilder<'_, T> {
         ActionBuilder {
             table: &mut self.table,
             id,
@@ -107,6 +156,17 @@ impl ActionTable {
         Some(key)
     }
 
+    /// The fixed target of action `id`, if it was added with
+    /// [`add_to`](Self::add_to).
+    #[inline]
+    pub(crate) fn get_fixed<T: ThreadSafe>(
+        &self,
+        id: &ActionId,
+    ) -> Option<&T> {
+        self.table.get::<FixedTarget<T>>(id).map(|fixed| &fixed.0)
+    }
+
+    #[inline]
     pub fn get_action<T: ThreadSafe>(
         &self,
         id: &ActionId,
@@ -114,6 +174,7 @@ impl ActionTable {
         self.table.get::<ActionStorage<T>>(id).map(|a| &a.action)
     }
 
+    #[inline]
     pub fn get_id<I: SubjectId>(&self, uid: &UId) -> Option<&I> {
         self.resources.get::<IdRegistry<I>>()?.get_id(uid)
     }

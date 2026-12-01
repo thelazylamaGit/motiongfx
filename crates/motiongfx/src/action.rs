@@ -117,6 +117,10 @@ impl<T> ActionStorage<T> {
     }
 }
 
+/// A fixed target, stored as the value itself: no closure, so no
+/// allocation. See [`ActionTable::add_to`].
+pub(crate) struct FixedTarget<T>(pub T);
+
 /// A storage value for a custom [`InterpFn`].
 ///
 /// This can be optionally inserted alongside [`ActionStorage`]

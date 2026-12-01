@@ -3,6 +3,7 @@ use core::marker::PhantomData;
 use core::time::Duration;
 
 use alloc::boxed::Box;
+use field_path::field::UntypedField;
 use field_path::path::Path;
 use hashbrown::{DefaultHashBuilder, HashMap};
 use indexmap::IndexMap;
@@ -97,6 +98,8 @@ impl<W: 'static> Timeline<W> {
     ) {
         for track in self.tracks.iter() {
             let mut scratch = BakeScratch::default();
+            let returns = Some(track.returns())
+                .filter(|returns| !returns.is_empty());
 
             for (clip, cut) in track.bake_clips_with_cuts() {
                 let Some(key) =
@@ -113,6 +116,7 @@ impl<W: 'static> Timeline<W> {
                         field: *key.field(),
                         action_id: clip.id,
                         cut,
+                        returns,
                         scratch: &mut scratch,
                         action_table: &mut self.action_table,
                         lens_registry: &registry.lens,
@@ -578,6 +582,129 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
         S: Clone + ThreadSafe,
         T: Clone + ThreadSafe,
     {
+        let field = self.register::<I, S, T>(path);
+        self.action_table.add(target, field, action)
+    }
+
+    /// Change `path` of `target` to `value`, with interpolation using
+    /// [`Interpolation::interp`]. Like [`act`](Self::act) with `|_| value`,
+    /// but the value is stored as data, so it needs no allocation even when
+    /// computed at runtime.
+    pub fn to<I, S, T, M>(
+        &mut self,
+        target: I,
+        path: Path<S, T>,
+        value: T,
+    ) -> InterpActionBuilder<'_, T>
+    where
+        W: SubjectSource<I, S> + 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        T: Interpolation<M> + Clone + ThreadSafe,
+    {
+        self.to_builder(target, path, value).with_interp(T::interp)
+    }
+
+    /// [`to`](Self::to) without interpolation, returning an
+    /// [`ActionBuilder`] for manual configuration.
+    pub fn to_builder<I, S, T>(
+        &mut self,
+        target: I,
+        path: Path<S, T>,
+        value: T,
+    ) -> ActionBuilder<'_, T>
+    where
+        W: SubjectSource<I, S> + 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        T: Clone + ThreadSafe,
+    {
+        let field = self.register::<I, S, T>(path);
+        self.action_table.add_to(target, field, value)
+    }
+
+    /// Return `path` of `target` to the value it would have settled at,
+    /// with interpolation using [`Interpolation::interp`]. Attach it with
+    /// [`TrackFragment::with_back`](crate::track::TrackFragment::with_back),
+    /// which works out that value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::*;
+    ///
+    /// #[derive(Clone, Default)]
+    /// struct Point {
+    ///     x: f32,
+    /// }
+    /// struct World(Point);
+    /// impl SubjectSource<u32, Point> for World {
+    ///     fn get_source(&self, _: u32) -> Option<&Point> {
+    ///         Some(&self.0)
+    ///     }
+    ///     fn apply_source<R>(
+    ///         &mut self,
+    ///         _: u32,
+    ///         f: impl FnOnce(&mut Point) -> R,
+    ///     ) -> Option<R> {
+    ///         Some(f(&mut self.0))
+    ///     }
+    /// }
+    ///
+    /// let mut registry = Registry::new();
+    /// let mut b = registry.create_builder::<World>();
+    /// // Out to 10, then back to wherever x was.
+    /// let out = b.act(0, path!(Point.x), |_| 10.0).play(s(1));
+    /// let back = b.back(0, path!(Point.x)).play(s(1));
+    /// let mut timeline = b.compile(out.with_back(back).compile());
+    ///
+    /// let mut world = World(Point { x: 3.0 });
+    /// timeline.bake_actions(&registry, &world);
+    /// timeline.set_target_time(s(2));
+    /// timeline.queue_actions();
+    /// timeline.sample_queued_actions(&registry, &mut world);
+    /// assert_eq!(world.0.x, 3.0);
+    /// ```
+    pub fn back<I, S, T, M>(
+        &mut self,
+        target: I,
+        path: Path<S, T>,
+    ) -> InterpActionBuilder<'_, T>
+    where
+        W: SubjectSource<I, S> + 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        T: Interpolation<M> + Clone + ThreadSafe,
+    {
+        self.back_builder(target, path).with_interp(T::interp)
+    }
+
+    /// [`back`](Self::back) without interpolation, returning an
+    /// [`ActionBuilder`] for manual configuration.
+    pub fn back_builder<I, S, T>(
+        &mut self,
+        target: I,
+        path: Path<S, T>,
+    ) -> ActionBuilder<'_, T>
+    where
+        W: SubjectSource<I, S> + 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        T: Clone + ThreadSafe,
+    {
+        let field = self.register::<I, S, T>(path);
+        self.action_table.add_back(target, field)
+    }
+
+    /// Register the pipeline that bakes and samples `path`, returning
+    /// its field.
+    fn register<I, S, T>(&mut self, path: Path<S, T>) -> UntypedField
+    where
+        W: SubjectSource<I, S> + 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        T: Clone + ThreadSafe,
+    {
         let field = path.field;
         self.registry.register::<W, I, S, T>(path);
         let key = PipelineKey::new::<W, I, S, T>();
@@ -588,8 +715,7 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
                 self.pipeline_counts.insert(key, 1);
             }
         }
-
-        self.action_table.add(target, field, action)
+        field.into()
     }
 
     /// Remove an [`Action`].
