@@ -7,7 +7,7 @@ Updated 2026-12-02 for [scenery-plan.md](scenery-plan.md), which this
 predates. C1 and C2 are unchanged; C2's fixed `.to()` targets have shipped
 (`TimelineBuilder::to`, see [back.md](back.md)). Templates and streams are
 shelved (see their section). Storage-dependent parts move: `Batch`
-storage, `to_each`, `generate` and lifetimes belong to `scenery_canvas` and
+storage, `to_each`, `generate` and lifetimes belong to `scenery_2d` and
 its integration rather than `motiongfx_2d`, and wait for its storage
 decision. Column storage may make a separate `Batch` type
 unnecessary, because the renderer can instance every rectangle. The
@@ -176,7 +176,7 @@ bars.hide() / bars.show()            // visibility; later also its lifetime
   moment) and would need its own `.back()`, both of which core already
   resolves while baking. The project rules out a competing evaluator.
 - **It depends on storage.** `Instance<T>` names a shape inside a Batch, so
-  it waits for `scenery_canvas` anyway.
+  it waits for `scenery_2d` anyway.
 - **Its gain starts at scales no scene has reached.** Fixed `.to()` targets
   already cut a change from 3.1 allocations to 0.1 and core build
   instructions by a third.

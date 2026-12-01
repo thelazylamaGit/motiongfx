@@ -13,8 +13,11 @@ instructions to build them.
   when it was interrupted (like a CSS transition).
 - **Scenery**: a family of standalone 2D crates with no dependency on
   MotionGfx and no compromise between its two uses:
-  - a data-oriented **canvas** world (`scenery_canvas`) built for many
-    objects changing every frame: motion graphics, simulations, games;
+  - a data-oriented **canvas** world (`scenery_2d`) built for many
+    objects changing every frame: motion graphics and timeline animation
+    first, with simulated effects alongside. Games are out of scope: Bevy
+    and others exist for them, and MotionGfx already works with Bevy
+    through `bevy_motiongfx`;
   - a retained, incremental **UI** framework (`scenery_ui`, future) built
     for small changes doing small work, as zgui does;
   - shared, policy-free libraries underneath both: text, rendering,
@@ -49,7 +52,8 @@ instructions to build them.
 | Layout | Optional, per subtree, using [cephal](https://crates.io/crates/cephal) (zgui's engine) directly over the node table, through its `LayoutTree`/`CacheAccess`/`Incremental` traits. No abstraction over several engines: users write a small layout vocabulary of ours (`row`, `gap`, `align`, …) that one module converts to cephal styles. Layout and animation compose through separate transform layers. |
 | Invalidation | Each field description states what changing it invalidates (transform, paint, shape, layout), like a browser's compositor/paint/layout tiers. |
 | Serialisation | Scenery saves worlds. `motiongfx_scene` saves animations that refer to named fields, resolved by the integration. |
-| Why split at all | Ownership and reuse: the renderer and world are meant for experiments beyond timelines (games, sims, UI). The split is done when storage is rewritten anyway, not as a separate rename pass. |
+| 2D and 3D | Separate worlds (`scenery_2d`, future `scenery_3d`) sharing generic machinery, extracted into `scenery_world` only when 3D starts; one authoring API over both; the renderer composes layers. See "2D and 3D". |
+| Why split at all | Ownership and reuse: the renderer and world are meant for experiments beyond timelines (sims, effects, UI). The split is done when storage is rewritten anyway, not as a separate rename pass. |
 | `motiongfx_authoring` | Stays a separate crate while it depends only on core, which keeps the boundary honest. A Bevy adapter is what would prove it works for any world; if none ever exists, it can fold into `scenery_motiongfx`. |
 
 ## Target architecture
@@ -74,10 +78,12 @@ Scenery shared libraries (no MotionGfx dependency, no world of their own)
                        frame loop               (window half of vello_winit_motiongfx)
   scenery_audio        instruments, voices, mixer, output (engine half of motiongfx_audio)
 
-Scenery canvas (no MotionGfx dependency)
-  scenery_canvas       world: nodes, kinds, optional sets, transforms,
+Scenery 2D world (no MotionGfx dependency)
+  scenery_2d           world: nodes, kinds, optional sets, transforms,
                        camera, draw order, change versions, registry
-  future: canvas layout through cephal (feature or scenery_canvas_layout)
+  future: canvas layout through cephal (feature or scenery_2d_layout)
+  future: scenery_3d, and scenery_world for the machinery both share
+                       (see "2D and 3D")
 
 Scenery UI (future; no MotionGfx dependency)
   scenery_ui           document tree, styles, incremental style → layout →
@@ -108,14 +114,14 @@ proves this with every change.
 
 | Today | Goes to |
 | --- | --- |
-| `motiongfx_2d`: `Canvas`, shapes, geometry, styles, transforms, parenting, draw order, camera, background | `scenery_canvas` |
+| `motiongfx_2d`: `Canvas`, shapes, geometry, styles, transforms, parenting, draw order, camera, background | `scenery_2d` |
 | `motiongfx_2d`: `Object<T, M>`, `Handle<T>`, field markers, capability traits, `bind_mut` targets, `Model2d`, aliases | `scenery_motiongfx` |
 | `motiongfx_text`: shaping, layout, glyph mapping, bounds | `scenery_text` |
 | `motiongfx_text`: `Interpolation` impls (`FontWeight`, …) | `scenery_motiongfx` (local marker type) |
 | `peniko_motiongfx` | `scenery_motiongfx` |
 | `motiongfx_audio`: synthesis, samples, voices, output | `scenery_audio` |
 | `motiongfx_audio`: `instrument.note(..)` as an `Animation` | `scenery_motiongfx` (`audio` feature) |
-| `vello_motiongfx`: drawing, caches | `scenery_render` (drawing API) and `scenery_canvas` (walking the canvas world into it) |
+| `vello_motiongfx`: drawing, caches | `scenery_render` (drawing API) and `scenery_2d` (walking the canvas world into it) |
 | `vello_winit_motiongfx`: window, surface, event loop | `scenery_winit` |
 | `vello_winit_motiongfx`: clock, play/pause/seek, audio sync | `scenery_motiongfx::playback` |
 | `vello_winit_motiongfx`: keyboard controls, preview window | `scenery_motiongfx`, `player` feature |
@@ -178,7 +184,7 @@ fn flash(&self, value: usize) -> Animation {
 `Bar`, the 64 `glow` signals and their 64 binding nodes go away. Measure the
 sorting bench before and after.
 
-## The canvas world (`scenery_canvas`)
+## The canvas world (`scenery_2d`)
 
 ### Three layers of storage
 
@@ -209,7 +215,13 @@ optional sets  LayoutStyle, LayoutResult, Interactive, Focus, user components
   typed (no type lookup per sample).
 
 Why not a general ECS: our object kinds are a small fixed set, objects don't
-change kind, and the frame is a fixed pipeline. An archetype ECS (Flecs,
+change kind, and the frame is a fixed pipeline. This is ECS-shaped storage
+(kind tables are archetypes declared at compile time, optional sets are
+EnTT's sparse sets) without runtime composition or a scheduler, which is
+what costs an ECS typed handles and per-access type lookups. Storage is
+tuned for motion graphics and timelines; the cost of that, slower queries
+across several optional components, falls on game-like code we don't
+target. An archetype ECS (Flecs,
 `bevy_ecs`, `hecs`) is best at runtime-composed component sets and
 scheduling systems, which we don't use. Per-kind tables are effectively
 archetype tables declared at compile time. Optional sets give EnTT's
@@ -219,7 +231,7 @@ runtime-composed objects, revisit then.
 ### Object lifetimes
 
 - `world.add(..) -> RectId` and `world.remove(id)` are immediate and O(1)
-  (swap-remove plus a generational index), for games and sims.
+  (swap-remove plus a generational index), for simulations and tools.
 - On a timeline, an object has a **lifetime**. Outside it, the object is not
   in the dense columns, so sampling, transforms and rendering skip it.
 - Despawning frees dense column slots, render caches (path encodings, text
@@ -241,11 +253,24 @@ with different objects, freeing off-screen objects in large zoom-outs.
 world = parent_world × layout_offset × local_transform
 ```
 
-Layout writes `layout_offset`. Animation and game code write
+Layout writes `layout_offset`. Animation and simulation code write
 `local_transform`. A laid-out box can still move, scale or `.back()` without
 fighting its layout (CSS keeps `transform` separate from layout the same way).
 Nodes with no parent and no layout have `world = local`, so flat scenes pay
 nothing for hierarchy.
+
+### Simulated effects
+
+Time belongs to the driver, not the world: the timeline seeks, a
+simulation steps. Each effect picks one of three forms:
+
+- **A function of time** (`generate`): seekable and stores nothing.
+- **Recorded:** steps or checkpoints kept while compiling, as `simulate`
+  does now; seekable at the cost of memory.
+- **Live:** steps forward only and can't seek (the editor shows it in a
+  live mode).
+
+All three write the same columns, so the world needs nothing per form.
 
 ### Change tracking and the registry
 
@@ -285,7 +310,9 @@ Data parallelism inside each stage, behind a feature (Wasm and no_std may
 lack threads):
 
 - Sampling: columns are separate `Vec`s, so Rust gives disjoint `&mut`
-  borrows without `unsafe`, and each column splits into chunks.
+  borrows without `unsafe`, and each column splits into chunks. Core's
+  sampler is one sequential loop over its queue today; phase 5's grouping
+  by pipeline is what gives independent groups to run in parallel.
 - Transforms: parallel subtrees from the traversal order.
 - Render preparation: per kind, then per chunk.
 - Text layout: one task per changed text.
@@ -308,7 +335,7 @@ resolved when compiling and sorted by column, writes one column at a time.
 
 ### Builders and `.fill(signal)`
 
-Rust only lets `scenery_canvas` add methods to its own `Rectangle` builder, so the
+Rust only lets `scenery_2d` add methods to its own `Rectangle` builder, so the
 integration can't add an inherent `.fill(signal)`. Scenery's builders
 instead take any value that can provide a field, through a trait other
 crates can implement for their own types:
@@ -339,7 +366,8 @@ impl<T: Clone + Send + Sync + 'static> IntoField<Motion, T> for &Computed<T> { .
   any uncovered type parameter (`T`).
 - `Rectangle::new(..).fill(&glow_color)` infers `X = Motion`. `scene.add`
   accepts `Build<K, Motion>` and turns the requests into bindings;
-  `world.add` accepts `Build<K, ()>`, so a game carries no reactive state.
+  `world.add` accepts `Build<K, ()>`, so code without a timeline carries no
+  reactive state.
 - A builder that is never passed to `add` (stored detached) may need its type
   written out, the same limitation as today's detached `Object<Circle>`.
 - To confirm in the prototype: coherence accepts the blanket impl next to
@@ -394,8 +422,8 @@ typed handle. Building is single-threaded and immediate, so Bevy's deferred
 
 ## Serialisation and node graphs (future)
 
-- `scenery_canvas` saves and loads worlds (and `scenery_ui` documents, later): entities and components through the
-  registry, `serde` behind a feature. Useful to games without MotionGfx.
+- `scenery_2d` saves and loads worlds (and `scenery_ui` documents, later): entities and components through the
+  registry, `serde` behind a feature. Useful without MotionGfx too.
 - `motiongfx_scene` saves animations that refer to entities and named fields
   (`FieldRef("Fill", ".color")`). `scenery_motiongfx` resolves names through
   Scenery's registry. Its current per-field "stage" seeds become a reference
@@ -443,6 +471,10 @@ Hard parts, all inside `scenery_render`:
 - **Effects** (layer blur, masks, layer opacity) as our own passes over both
   pipelines; Vello alone has no general blur.
 - **Partial redraw** into a persistent target, for the UI.
+- **Layers.** The display list composes layers in order into one target,
+  each drawn by its own pipelines with its own camera and projection. A
+  frame with one layer draws straight to the target, so 2D-only frames pay
+  nothing for this. A future 3D layer is one more pipeline, not a redesign.
 
 Measure before moving anything: instanced quads vs Vello on 10k shapes, CPU
 and GPU time per frame (GPU via timestamp queries).
@@ -459,7 +491,7 @@ Defaults and modes:
   image for those comparisons, a fallback, and the benchmark baseline.
 - The display list accepts instances per kind (slices of rectangle or
   circle instance data), not only one item per object. Before
-  `scenery_canvas` exists, an adapter fills those slices from
+  `scenery_2d` exists, an adapter fills those slices from
   `motiongfx_2d`'s `Canvas`; afterwards the canvas columns feed them almost
   directly, and the renderer doesn't change.
 
@@ -468,7 +500,7 @@ Defaults and modes:
 The canvas and the UI have opposite workloads, so each gets its own world,
 pipeline and reactivity. Forcing one model onto both would slow one of them:
 
-| | Canvas (`scenery_canvas`) | UI (`scenery_ui`) |
+| | Canvas (`scenery_2d`) | UI (`scenery_ui`) |
 | --- | --- | --- |
 | Typical change | many values every frame | a few values per event |
 | Goal | throughput: dense writes, instanced drawing | latency: a small change does small work |
@@ -510,6 +542,32 @@ but no general layer blur or filters; those would need passes of our own in
 They connect without merging: a UI element can host a canvas (an editor
 viewport draws a canvas world into its rectangle through `scenery_render`),
 and a canvas can lay out its own subtrees with cephal for layout animations.
+
+## 2D and 3D
+
+A future `scenery_3d` (simple 3D animation, as in Manim's 3D scenes) is a
+separate world, not 3D objects inside the 2D one:
+
+- **Transforms and rendering differ.** 2D uses a 24-byte affine transform
+  and draw order; 3D uses a 40–64-byte transform, depth, projection and
+  usually lighting, and meshes and materials instead of shapes and paths.
+  One shared world would make every 2D object carry and propagate 3D
+  transforms (Bevy's single `Transform` does this).
+- **They share mechanism, not data:** the node table and hierarchy, typed
+  IDs, per-kind column tables, lifetimes, change versions and the
+  registry, generic over the transform type. Generic, not dynamic: each
+  world compiles its own version, so neither pays for the other.
+- **Extract `scenery_world` only when `scenery_3d` starts.** Until then
+  `scenery_2d` keeps that machinery separate from its 2D specifics inside
+  the crate, and phase 8's prototype keeps that boundary.
+- **One authoring API.** Authoring is generic over the scene's model, so
+  a model holding both worlds (`struct Model { flat: World2d, space:
+  World3d }`) animates both on one timeline. The integration implements
+  the authoring traits for each world's handles. A 2D-only scene's model
+  holds only the 2D world.
+- **Mixing them:** a 2D node can show a 3D view rendered to a texture (an
+  extra pass and texture, paid only when used); 2D labels fixed to the
+  screen draw as a layer over 3D; later, a 2D canvas on a plane in 3D.
 
 ### Canvas future work
 
@@ -564,7 +622,7 @@ time, not a starting point.
 
 Decided order:
 
-1. **Now:** build the canvas side (`scenery_canvas`, `scenery_render`,
+1. **Now:** build the canvas side (`scenery_2d`, `scenery_render`,
    `scenery_motiongfx`). GUI is zgui: `zgui_editor` stays on zgui and shows
    the canvas through `zgui-wgpu`'s surface element, which exists to show
    textures from another wgpu renderer.
@@ -651,7 +709,7 @@ verification clean. Each starts only when approved.
 Everything here works in today's crates and carries over unchanged, or moves
 as a whole module, when the crates split. Work that depends on how the world
 stores objects (instancing from columns, batches, lifetimes, layout) waits
-for `scenery_canvas`: today's `Canvas` is one `Vec` of whole structs per
+for `scenery_2d`: today's `Canvas` is one `Vec` of whole structs per
 kind with no node tree and no removal, so building on it would mean doing
 the work twice.
 
@@ -667,17 +725,17 @@ Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`).
 | 5b | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
 | 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `vello_winit_motiongfx` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
 | 7 | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
-| 8 | Storage and builder prototype and decision record | scratch crate or benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; `IntoField` checked for coherence, inference and errors on three examples |
+| 8 | Storage and builder prototype and decision record | scratch crate or benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; `IntoField` checked for coherence, inference and errors on three examples. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
 
 ### The split and after
 
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
-| 9 | Create `scenery_canvas` with phase 8's storage, replacing `motiongfx_2d`'s world; the rest of `motiongfx_2d` becomes `scenery_motiongfx` | `scenery_canvas`, integration | World and objects free of MotionGfx; examples on the integration; the canvas fills `scenery_render`'s instance slices from its columns and the phase 7 adapter is removed |
+| 9 | Create `scenery_2d` with phase 8's storage, replacing `motiongfx_2d`'s world; the rest of `motiongfx_2d` becomes `scenery_motiongfx` | `scenery_2d`, integration | World and objects free of MotionGfx; examples on the integration; the canvas fills `scenery_render`'s instance slices from its columns and the phase 7 adapter is removed |
 | 10 | `scenery_text` | text | Text shaping free of MotionGfx |
 | 11 | `scenery_winit`, playback and `player`; `scenery_audio` | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
-| 13 | Object lifetimes on the timeline | `scenery_canvas`, integration | Despawn/respawn across seeks tested; sorting uses a bar count per algorithm |
+| 13 | Object lifetimes on the timeline | `scenery_2d`, integration | Despawn/respawn across seeks tested; sorting uses a bar count per algorithm |
 | 14 | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
 | later | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
 
