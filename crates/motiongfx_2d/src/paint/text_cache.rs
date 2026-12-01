@@ -1,11 +1,14 @@
 //! Text drawing: shaped layouts are cached per text object and rebuilt only
 //! when content, font or layout settings change; colour, opacity and
 //! position are applied each frame.
-use motiongfx_2d::{Text, TextAlign, TextSelection};
-use motiongfx_text::{FontSystem, LayoutCache, LayoutStyle};
 use std::ops::Range;
-use vello::kurbo::Affine;
-use vello::peniko::{Color, Fill};
+
+use kurbo::Affine;
+use motiongfx_text::{FontSystem, LayoutCache, LayoutStyle};
+use peniko::Color;
+use scenery_render::{DisplayList, Glyph, GlyphRun};
+
+use crate::{Text, TextAlign, TextSelection};
 
 #[derive(Default)]
 pub(crate) struct TextLayout {
@@ -45,10 +48,10 @@ fn paint(
     )
 }
 impl TextLayout {
-    pub(crate) fn render(
+    pub(crate) fn paint(
         &mut self,
         text: &Text,
-        scene: &mut vello::Scene,
+        list: &mut DisplayList,
         screen: Affine,
         fonts: &mut Option<FontSystem>,
         selections: &[TextSelection],
@@ -139,7 +142,7 @@ impl TextLayout {
 
         for (run, spans) in layout.runs.iter().zip(&self.spans) {
             // Resolve changing paint per span, without repeating source-range
-            // matching. Equal adjacent colors still share one Vello glyph run.
+            // matching. Equal adjacent colors still share one glyph run.
             let mut start = 0;
             while start < spans.len() {
                 let color =
@@ -152,23 +155,23 @@ impl TextLayout {
                     end += 1;
                 }
                 if color.components[3] > 0.0 {
-                    scene
-                        .draw_glyphs(&run.font)
-                        .font_size(run.font_size)
-                        .normalized_coords(&run.normalized_coords)
-                        .transform(transform)
-                        .brush(color)
-                        .draw(
-                            Fill::NonZero,
-                            run.glyphs[spans[start].glyphs.start
-                                ..spans[end - 1].glyphs.end]
-                                .iter()
-                                .map(|g| vello::Glyph {
-                                    id: g.id,
-                                    x: g.x,
-                                    y: g.y,
-                                }),
-                        );
+                    list.glyphs(
+                        GlyphRun {
+                            transform,
+                            font: &run.font,
+                            font_size: run.font_size,
+                            normalized_coords: &run.normalized_coords,
+                            brush: color,
+                        },
+                        run.glyphs[spans[start].glyphs.start
+                            ..spans[end - 1].glyphs.end]
+                            .iter()
+                            .map(|g| Glyph {
+                                id: g.id,
+                                x: g.x,
+                                y: g.y,
+                            }),
+                    );
                 }
                 start = end;
             }

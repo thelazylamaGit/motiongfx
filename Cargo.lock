@@ -2304,12 +2304,15 @@ dependencies = [
 name = "motiongfx_2d"
 version = "0.5.0"
 dependencies = [
+ "criterion",
  "kurbo",
  "motiongfx",
  "motiongfx_authoring",
  "motiongfx_text",
  "peniko",
  "peniko_motiongfx",
+ "scenery_render",
+ "vello",
 ]
 
 [[package]]
@@ -3677,6 +3680,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_render"
+version = "0.5.0"
+dependencies = [
+ "kurbo",
+ "peniko",
+ "vello",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4829,19 +4841,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vello_motiongfx"
-version = "0.5.0"
-dependencies = [
- "criterion",
- "motiongfx",
- "motiongfx_2d",
- "motiongfx_authoring",
- "motiongfx_text",
- "peniko_motiongfx",
- "vello",
-]
-
-[[package]]
 name = "vello_shaders"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4858,14 +4857,15 @@ dependencies = [
 name = "vello_winit_example"
 version = "0.5.0"
 dependencies = [
+ "bytemuck",
  "criterion",
  "motiongfx",
  "motiongfx_2d",
  "motiongfx_audio",
  "peniko_motiongfx",
  "pollster",
+ "scenery_render",
  "vello",
- "vello_motiongfx",
  "vello_winit_motiongfx",
  "winit",
  "zgui_editor",
@@ -4878,8 +4878,8 @@ dependencies = [
  "motiongfx_2d",
  "motiongfx_audio",
  "pollster",
+ "scenery_render",
  "vello",
- "vello_motiongfx",
  "winit",
 ]
 
@@ -6682,8 +6682,8 @@ name = "zgui_editor"
 version = "0.5.0"
 dependencies = [
  "motiongfx_2d",
+ "scenery_render",
  "vello",
- "vello_motiongfx",
  "vello_winit_motiongfx",
  "zgui",
  "zgui-platform-headless",

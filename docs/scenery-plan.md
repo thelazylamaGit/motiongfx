@@ -713,7 +713,10 @@ for `scenery_2d`: today's `Canvas` is one `Vec` of whole structs per
 kind with no node tree and no removal, so building on it would mean doing
 the work twice.
 
-Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`).
+Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`). Phase 7
+is split in [render.md](render.md): 7a (the display list, its Vello
+backend and `motiongfx_2d`'s `Painter`, replacing `vello_motiongfx`) is
+done; 7b (the instanced pipelines) is next.
 
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |

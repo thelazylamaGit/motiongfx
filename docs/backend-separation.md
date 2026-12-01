@@ -11,7 +11,8 @@ current APIs, rationale and future options.
 | Shared Scene/CompiledScene lifecycle, registration/property preparation, signals/computations, native binding/update execution | `motiongfx_authoring` |
 | 2D state/storage, shape builders/handles, geometry, styles, attachments, 2D camera semantics | `motiongfx_2d` |
 | Font shaping/layout, glyph/source mappings and bounds | `motiongfx_text` |
-| Vello command recording and renderer caches/resources | `vello_motiongfx` |
+| Display list and Vello command recording | `scenery_render` |
+| Walking sampled objects into a display list, and its caches | `motiongfx_2d` (`Painter`) |
 | Native window/surface/clock/controls | `vello_winit_motiongfx` |
 | Serialized documents, named registries and compilation | Existing `motiongfx_scene`, distinct from live authoring |
 
@@ -66,8 +67,9 @@ still applies the existing core timeline, evaluates prepared native bindings,
 then runs callbacks in registration order. Standalone signals, `.map`,
 `computed`, `computed!`, partial styles and typed tips retain their semantics.
 
-`vello_motiongfx::Renderer` consumes read-only sampled model state. It owns
-path traces, text layouts and rounded-triangle caches, initialized on first
+`motiongfx_2d::Painter` consumes read-only sampled model state and fills a
+`scenery_render::DisplayList`. It owns path traces, text layouts and
+rounded-triangle caches, initialized on first
 draw and updated by their existing input keys. These no longer live in model
 subjects or shared finalization. Built-in authoring field targets store IDs and
 zero-sized field markers; they expand to ordinary properties during preparation.
@@ -77,14 +79,14 @@ Builders still accept fixed/signal/computed inputs. Relative helpers and
 `.to(value)` changes share the authoring `.spring(settings)` timing modifier;
 neither introduces a new playback evaluator.
 Deferred selection registration uses CompileContext memoization that is dropped
-before playback. The renderer caches glyph paint-span associations separately
+before playback. The painter caches glyph paint-span associations separately
 from layout and animated paint. Rendering still records normal Vello commands.
-The native host samples the shared animation and then invokes that renderer.
+The native host samples the shared animation, paints it, then encodes the list.
 The background remains a renderer clear/base color, independent of the camera.
 
-`vello_motiongfx` exports only renderer types; objects, scenes and signals are
-imported from `motiongfx_2d`, so each type has one public path. It contains no
-second Scene, object model, signal storage or evaluator. Existing low-level demos remain explicit host
+`scenery_render` knows nothing of MotionGfx: it holds what a frame draws, not
+objects, scenes or signals, which are imported from `motiongfx_2d` so each type
+has one public path. Existing low-level demos remain explicit host
 and renderer extension examples.
 
 This split adds static type boundaries and construction adapters. It adds no

@@ -8,7 +8,8 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
     let mut animation = build_animation();
     let duration = animation.duration();
     let size = Size::new(CANVAS.0, CANVAS.1);
-    let mut renderer = vello_motiongfx::Renderer::default();
+    let mut painter = motiongfx_2d::Painter::default();
+    let mut list = scenery_render::DisplayList::new();
     // Explicitly sample the next preset transition, including backwards through it.
     let first = &experiments()[0];
     let second_start = [first.physical, first.visual, first.timed]
@@ -41,7 +42,8 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
     ] {
         animation.sample(time);
         let mut actual = vello::Scene::new();
-        renderer.render(&animation, &mut actual, size, size, 1.0);
+        painter.paint(&animation, &mut list, size, size, 1.0);
+        scenery_render::vello::encode(&list, &mut actual);
         if morph_times.contains(&time) {
             morph_paths.push(actual.encoding().path_data.clone());
         }
@@ -52,13 +54,15 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
         let mut fresh = build_animation();
         fresh.sample(time);
         let mut expected = vello::Scene::new();
-        vello_motiongfx::Renderer::default().render(
+        let mut fresh_list = scenery_render::DisplayList::new();
+        motiongfx_2d::Painter::default().paint(
             &fresh,
-            &mut expected,
+            &mut fresh_list,
             size,
             size,
             1.0,
         );
+        scenery_render::vello::encode(&fresh_list, &mut expected);
         assert!(actual.encoding().n_paths > 0);
         assert_eq!(
             actual.encoding().path_data,

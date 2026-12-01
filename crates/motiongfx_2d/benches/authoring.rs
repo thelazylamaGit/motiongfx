@@ -10,11 +10,11 @@
 //!   * `animate`: author, lower, compile and bake the timeline
 //!   * `sample_forward`: a forward playback sweep (the per-frame path)
 //!   * `seek_backward`: the same sweep backwards
-//!   * `encode`: the renderer recording one frame into a `vello::Scene`
+//!   * `encode`: painting one frame and recording it into a `vello::Scene`
 //!
 //! Run:
-//!   cargo bench -p vello_motiongfx --bench authoring -- --save-baseline before
-//!   cargo bench -p vello_motiongfx --bench authoring -- --baseline before
+//!   ./scripts/bench.ps1 -p motiongfx_2d --bench authoring -- --save-baseline before
+//!   ./scripts/bench.ps1 -p motiongfx_2d --bench authoring -- --baseline before
 
 use std::hint::black_box;
 use std::time::Duration;
@@ -24,11 +24,12 @@ use criterion::{
     criterion_main,
 };
 use motiongfx::prelude::{ease, ms};
+use motiongfx_2d::Painter;
 use motiongfx_2d::{
     Circle, Color, CompiledScene, Handle, Scene, Signal, Size,
     Spring, all, flow, signal, wait,
 };
-use vello_motiongfx::Renderer;
+use scenery_render::DisplayList;
 
 const SIZES: [usize; 2] = [1_000, 10_000];
 /// Samples per sweep; throughput is reported per frame.
@@ -173,16 +174,18 @@ fn bench_encode(c: &mut Criterion) {
     for count in SIZES {
         let mut animation = animate(objects(count));
         animation.sample(animation.duration() / 2);
-        let mut renderer = Renderer::default();
+        let mut painter = Painter::default();
+        let mut list = DisplayList::new();
         let mut scene = vello::Scene::new();
         group.bench_function(
             BenchmarkId::new("encode", count),
             |b| {
                 b.iter(|| {
                     scene.reset();
-                    renderer.render(
-                        &animation, &mut scene, size, size, 1.0,
+                    painter.paint(
+                        &animation, &mut list, size, size, 1.0,
                     );
+                    scenery_render::vello::encode(&list, &mut scene);
                     black_box(&scene);
                 })
             },

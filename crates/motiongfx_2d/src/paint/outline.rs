@@ -1,10 +1,11 @@
 //! [`Outline`]: the stroke each object draws its outline with.
 
-use motiongfx_2d::{
+use kurbo::Stroke;
+
+use crate::{
     Cap, Chevron, Circle, Color, Join, Line, Path, Rectangle,
     Triangle,
 };
-use vello::kurbo::Stroke;
 
 /// How to stroke an object's outline: the stroke style, and its colour with
 /// the object's opacity applied. `None` if the outline wouldn't show, so

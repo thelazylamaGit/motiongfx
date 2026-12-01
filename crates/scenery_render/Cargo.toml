@@ -1,0 +1,19 @@
+[package]
+name = "scenery_render"
+description = "A display list for 2D frames, and the renderers that draw it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+vello = { workspace = true, optional = true }
+
+[features]
+# Encoding a display list into a `vello::Scene`.
+vello = ["dep:vello"]
+
+[lints]
+workspace = true

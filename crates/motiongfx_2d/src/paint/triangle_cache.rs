@@ -1,15 +1,15 @@
 //! Triangle outlines, cached per triangle.
-use motiongfx_2d::Geometry;
+use crate::Geometry;
 /// One triangle's outline, rebuilt only when its size, angle or radius
 /// changes.
-pub struct CachedTriangle {
+pub(crate) struct CachedTriangle {
     key: [f64; 3],
-    pub geometry: Geometry,
+    pub(crate) geometry: Geometry,
     #[cfg(test)]
-    pub rebuilds: usize,
+    pub(crate) rebuilds: usize,
 }
 impl CachedTriangle {
-    pub fn new(triangle: &motiongfx_2d::Triangle) -> Self {
+    pub(crate) fn new(triangle: &crate::Triangle) -> Self {
         Self {
             key: [triangle.size, triangle.angle, triangle.radius],
             geometry: triangle.geometry(),
@@ -17,7 +17,7 @@ impl CachedTriangle {
             rebuilds: 1,
         }
     }
-    pub fn update(&mut self, triangle: &motiongfx_2d::Triangle) {
+    pub(crate) fn update(&mut self, triangle: &crate::Triangle) {
         if self.key
             != [triangle.size, triangle.angle, triangle.radius]
         {

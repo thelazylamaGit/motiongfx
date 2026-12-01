@@ -1,5 +1,5 @@
+use super::super::text_cache::TextLayout;
 use super::*;
-use text_renderer::TextLayout;
 
 #[test]
 fn paint_and_transforms_reuse_layout_but_font_size_reshapes() {

@@ -93,7 +93,7 @@ timeline. The host samples it and renders the stored rectangle each frame.
 Coordinates are centered logical canvas units with positive y upward;
 rotation is counterclockwise radians. There is no scripting or expression
 graph evaluator. The low-level-equivalence and seek tests now live in
-`crates/vello_motiongfx/src/tests.rs`.
+`crates/motiongfx_2d/src/paint/tests/scene_tests.rs`.
 
 The **insertion sort** example recreates the supplied Canvas Commons scene
 using typed rectangle/text handles and `all`:
@@ -265,7 +265,7 @@ positive y upward. Signal/builder type safety, exact curve math, cache reuse and
 backward seeking are covered by reusable backend tests:
 
 ```sh
-cargo test -p vello_motiongfx
+cargo test -p motiongfx_2d
 ```
 
 To include the shared clock/control tests and all demos:
@@ -304,9 +304,9 @@ separately in `examples/support/lissajous_tests.rs`.
 
 Authored examples import their shapes, styles, signals and 2D scene alias from
 `motiongfx_2d`. The shared lifecycle lives in `motiongfx_authoring`.
-`vello_winit_motiongfx::Window` samples that animation and uses a separate
-`vello_motiongfx::Renderer` to record Vello commands. Geometry and text caches
-belong to the renderer. Existing low-level examples intentionally keep their
+`vello_winit_motiongfx::Window` samples that animation, paints it into a
+`scenery_render::DisplayList` with a `motiongfx_2d::Painter` and records that
+as Vello commands. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their
 custom Vello drawing. See [architecture](../../docs/architecture.md).
 
 ## Analytical spring comparison

@@ -416,7 +416,8 @@ errors.
 
 ## 11. Measurements
 
-Criterion bench `vello_motiongfx/benches/authoring.rs` (same pattern as core's
+Criterion bench `vello_motiongfx/benches/authoring.rs` (now
+`motiongfx_2d/benches/authoring.rs`; same pattern as core's
 `action_storage` bench), release mode, 1k and 10k animated circles with
 chained, parallel, staggered and spring animations plus signal-driven radii:
 

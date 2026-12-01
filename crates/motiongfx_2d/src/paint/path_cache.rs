@@ -1,16 +1,20 @@
 //! Path drawing: the visible part of each path, cached until the path's
 //! geometry or visible range changes.
 
-use crate::outline::Outline;
-use motiongfx_2d::Path;
-use peniko_motiongfx::trace::Trace;
 use std::sync::Arc;
-use vello::kurbo::{Affine, BezPath};
+
+use kurbo::{Affine, BezPath};
+use peniko_motiongfx::trace::Trace;
+use scenery_render::{DisplayList, Paint};
+
+use super::outline::Outline;
+use crate::Path;
 
 pub(crate) struct PathGeometry {
     source: Arc<BezPath>,
     range: (f64, f64),
-    pub(crate) visible: BezPath,
+    /// Shared with each frame's display list rather than copied into it.
+    pub(crate) visible: Arc<BezPath>,
     #[cfg(test)]
     pub(crate) rebuilds: usize,
 }
@@ -20,18 +24,19 @@ impl PathGeometry {
         Self {
             source: path.geometry.clone(),
             range: (path.start, path.end),
-            visible: path
-                .geometry
-                .trace_range(path.start as f32, path.end as f32),
+            visible: Arc::new(
+                path.geometry
+                    .trace_range(path.start as f32, path.end as f32),
+            ),
             #[cfg(test)]
             rebuilds: 1,
         }
     }
 
-    pub(crate) fn render(
+    pub(crate) fn paint(
         &mut self,
         path: &Path,
-        scene: &mut vello::Scene,
+        list: &mut DisplayList,
         screen: Affine,
     ) {
         if !Arc::ptr_eq(&self.source, &path.geometry)
@@ -60,6 +65,14 @@ impl PathGeometry {
                 path.transform.scale,
                 -path.transform.scale,
             );
-        scene.stroke(&style, xf, color, None, &self.visible);
+        let stroke = list.stroke(style, color);
+        list.path(
+            xf,
+            self.visible.clone(),
+            Paint {
+                fill: None,
+                stroke: Some(stroke),
+            },
+        );
     }
 }

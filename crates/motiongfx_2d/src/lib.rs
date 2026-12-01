@@ -1,6 +1,7 @@
 //! 2D objects (rectangles, circles, lines, paths, text, triangles and
 //! chevrons), their styles and the camera, for authoring with
-//! `motiongfx_authoring`. Renderers such as `vello_motiongfx` draw the result.
+//! `motiongfx_authoring`. [`Painter`] describes a sampled frame as a
+//! `scenery_render` display list for a renderer to draw.
 //!
 //! Import [`prelude`] for the common types. Objects follow signals and
 //! computed values directly:
@@ -135,6 +136,8 @@ pub mod prelude {
 }
 
 mod canvas;
+mod paint;
 mod rectangle;
 pub use canvas::{Canvas, DrawObject};
+pub use paint::Painter;
 pub use rectangle::{Rectangle, RectangleId, anchor};

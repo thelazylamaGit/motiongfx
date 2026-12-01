@@ -219,7 +219,7 @@ fn anchored_rectangle_turns_about_its_anchor() {
     let quarter = std::f64::consts::FRAC_PI_2;
     scene.add(
         Rectangle::new(40.0, 20.0)
-            .anchor(motiongfx_2d::anchor::BOTTOM)
+            .anchor(crate::anchor::BOTTOM)
             .position((10.0, 5.0))
             .rotation(quarter),
     );

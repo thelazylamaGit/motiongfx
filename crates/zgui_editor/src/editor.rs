@@ -23,7 +23,7 @@ const SHIFT_STEP: Duration = Duration::from_secs(1);
 /// What [`crate::Window::run`] hands to the view.
 pub(crate) struct Setup {
     pub(crate) animation: motiongfx_2d::CompiledScene,
-    pub(crate) renderer: vello_motiongfx::Renderer,
+    pub(crate) painter: motiongfx_2d::Painter,
     pub(crate) canvas: Size,
     pub(crate) playback_mode: PlaybackMode,
     pub(crate) color_scheme: ColorScheme,
@@ -63,7 +63,7 @@ pub(crate) fn editor(setup: Setup) -> impl IntoView {
 
     let preview = Preview::new(
         setup.animation,
-        setup.renderer,
+        setup.painter,
         setup.canvas,
         clock.wanted(),
     );

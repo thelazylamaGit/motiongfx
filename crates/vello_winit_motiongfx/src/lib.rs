@@ -18,6 +18,7 @@
 //! For custom drawing without a compiled scene, implement [`VelloDemo`]
 //! and run it with [`VelloWinitApp`].
 #![warn(missing_docs)]
+use scenery_render::DisplayList;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vello::kurbo::Size;
@@ -33,9 +34,9 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window as WinitWindow;
 
-pub use vello_motiongfx::lettering as labels;
 #[cfg(feature = "audio")]
 pub mod audio;
+pub mod labels;
 pub mod playback;
 use playback::PlaybackControls;
 pub use playback::{
@@ -48,7 +49,7 @@ pub struct Window {
     title: &'static str,
     canvas: Size,
     playback_mode: PlaybackMode,
-    renderer: vello_motiongfx::Renderer,
+    painter: motiongfx_2d::Painter,
     #[cfg(feature = "audio")]
     audio: bool,
 }
@@ -78,7 +79,7 @@ impl Window {
             title,
             canvas,
             playback_mode: PlaybackMode::Once,
-            renderer: vello_motiongfx::Renderer::default(),
+            painter: motiongfx_2d::Painter::default(),
             #[cfg(feature = "audio")]
             audio: false,
         }
@@ -101,13 +102,10 @@ impl Window {
         self
     }
 
-    /// Draw with `renderer`, for example one with extra fonts registered
-    /// through `Renderer::fonts_mut()`.
-    pub fn renderer(
-        mut self,
-        renderer: vello_motiongfx::Renderer,
-    ) -> Self {
-        self.renderer = renderer;
+    /// Paint with `painter`, for example one with extra fonts registered
+    /// through `Painter::fonts_mut()`.
+    pub fn painter(mut self, painter: motiongfx_2d::Painter) -> Self {
+        self.painter = painter;
         self
     }
 
@@ -138,7 +136,8 @@ impl Window {
             .flatten();
         let mut app = VelloWinitApp::new(AnimationDemo {
             animation,
-            renderer: self.renderer,
+            painter: self.painter,
+            frame: DisplayList::new(),
             title: self.title,
             canvas: self.canvas,
             viewport: self.canvas,
@@ -153,7 +152,10 @@ impl Window {
 }
 
 struct AnimationDemo {
-    renderer: vello_motiongfx::Renderer,
+    painter: motiongfx_2d::Painter,
+    /// The display list each frame is painted into, kept for its
+    /// allocations.
+    frame: DisplayList,
     animation: motiongfx_2d::CompiledScene,
     title: &'static str,
     canvas: Size,
@@ -185,13 +187,14 @@ impl VelloDemo for AnimationDemo {
         playback: PlaybackState,
     ) {
         self.animation.sample(playback.time);
-        self.renderer.render(
+        self.painter.paint(
             &self.animation,
-            scene,
+            &mut self.frame,
             self.viewport,
             self.canvas,
             dpi,
         );
+        scenery_render::vello::encode(&self.frame, scene);
     }
 }
 

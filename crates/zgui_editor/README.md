@@ -8,7 +8,7 @@ transport buttons (start, previous frame, play/pause, next frame, end), a
 control, and a ruler and lane with a playhead you drag to scrub.
 
 `Window` has the same builder as `vello_winit_motiongfx::Window` (`new`,
-`playback_mode`, `renderer`, and `audio` with the `audio` feature), so the
+`playback_mode`, `painter`, and `audio` with the `audio` feature), so the
 examples run in either host. Run them in the editor with the examples crate's
 `zgui` feature:
 

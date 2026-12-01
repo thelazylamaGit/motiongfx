@@ -26,7 +26,7 @@ motiongfx_authoring = { version = "0.5.0", path = "crates/motiongfx_authoring" }
 motiongfx_2d = { version = "0.5.0", path = "crates/motiongfx_2d" }
 motiongfx_text = { version = "0.5.0", path = "crates/motiongfx_text" }
 motiongfx_audio = { version = "0.5.0", path = "crates/motiongfx_audio", default-features = false }
-vello_motiongfx = { version = "0.5.0", path = "crates/vello_motiongfx" }
+scenery_render = { version = "0.5.0", path = "crates/scenery_render" }
 vello_winit_motiongfx = { version = "0.5.0", path = "crates/vello_winit_motiongfx" }
 bevy_motiongfx = { version = "0.5.0", path = "crates/bevy_motiongfx", default-features = false }
 peniko_motiongfx = { version = "0.5.0", path = "crates/peniko_motiongfx", default-features = false }

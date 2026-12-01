@@ -44,7 +44,7 @@ pub struct Window {
     title: &'static str,
     canvas: Size,
     playback_mode: PlaybackMode,
-    renderer: vello_motiongfx::Renderer,
+    painter: motiongfx_2d::Painter,
     color_scheme: ColorScheme,
     #[cfg(feature = "audio")]
     audio: bool,
@@ -75,7 +75,7 @@ impl Window {
             title,
             canvas: Size::new(width, height),
             playback_mode: PlaybackMode::Once,
-            renderer: vello_motiongfx::Renderer::default(),
+            painter: motiongfx_2d::Painter::default(),
             color_scheme: ColorScheme::Dark,
             #[cfg(feature = "audio")]
             audio: false,
@@ -107,13 +107,10 @@ impl Window {
         self
     }
 
-    /// Draw with `renderer`, for example one with extra fonts registered
-    /// through `Renderer::fonts_mut()`.
-    pub fn renderer(
-        mut self,
-        renderer: vello_motiongfx::Renderer,
-    ) -> Self {
-        self.renderer = renderer;
+    /// Paint with `painter`, for example one with extra fonts registered
+    /// through `Painter::fonts_mut()`.
+    pub fn painter(mut self, painter: motiongfx_2d::Painter) -> Self {
+        self.painter = painter;
         self
     }
 
@@ -135,7 +132,7 @@ impl Window {
         let (width, height) = (self.canvas.width, self.canvas.height);
         let mut setup = Some(editor::Setup {
             animation,
-            renderer: self.renderer,
+            painter: self.painter,
             canvas: self.canvas,
             playback_mode: self.playback_mode,
             color_scheme: self.color_scheme,

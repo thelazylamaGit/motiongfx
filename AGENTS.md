@@ -19,8 +19,9 @@ is the reference for working usage.
   `motiongfx_authoring` owns shared scene/sampling; `motiongfx_2d` owns portable
   objects/geometry/styles; `motiongfx_text` owns font shaping/layout; `motiongfx_audio` owns sound
   events, voices and audio output;
-  `vello_motiongfx` owns rendering/caches; `vello_winit_motiongfx` owns the
-  native preview host. See [the implemented separation](docs/backend-separation.md).
+  `scenery_render` owns the display list and its renderers (no MotionGfx
+  dependency); `motiongfx_2d`'s `Painter` walks a sampled canvas into a
+  display list; `vello_winit_motiongfx` owns the native preview host. See [the implemented separation](docs/backend-separation.md).
 - Prefer explicit object creation and understandable animated properties.
   Short examples must still describe their objects, math, and animation; hiding
   a whole demonstration behind an example-specific binding is not an API gain.
@@ -78,9 +79,9 @@ Build and test only the crates below. Never run workspace-wide commands
 excluded from the workspace and are outside this work.
 
 ```sh
-P="-p motiongfx_text -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p vello_motiongfx -p vello_winit_motiongfx -p vello_winit_example -p zgui_editor"
+P="-p motiongfx_text -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p scenery_render -p vello_winit_motiongfx -p vello_winit_example -p zgui_editor"
 cargo test $P --all-targets
-cargo test -p motiongfx_text -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p vello_motiongfx -p vello_winit_motiongfx -p zgui_editor --doc
+cargo test -p motiongfx_text -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p scenery_render -p vello_winit_motiongfx -p zgui_editor --doc
 cargo clippy $P --all-targets -- -D warnings
 cargo fmt $P -- --check
 # Every audio backend and the host's audio feature:

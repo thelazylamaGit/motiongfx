@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use scenery_render::DisplayList;
 use vello::Scene;
 use vello::kurbo::Size;
 use zgui::surface::{SurfaceRenderCx, SurfaceRenderer, wgpu};
@@ -14,7 +15,10 @@ use zgui::surface::{SurfaceRenderCx, SurfaceRenderer, wgpu};
 /// surface.
 pub(crate) struct Preview {
     animation: motiongfx_2d::CompiledScene,
-    renderer: vello_motiongfx::Renderer,
+    painter: motiongfx_2d::Painter,
+    /// The display list each frame is painted into, kept for its
+    /// allocations.
+    frame: DisplayList,
     canvas: Size,
     /// The time to show, written by the editor's clock and controls.
     wanted: Rc<Cell<Duration>>,
@@ -27,13 +31,14 @@ pub(crate) struct Preview {
 impl Preview {
     pub(crate) fn new(
         animation: motiongfx_2d::CompiledScene,
-        renderer: vello_motiongfx::Renderer,
+        painter: motiongfx_2d::Painter,
         canvas: Size,
         wanted: Rc<Cell<Duration>>,
     ) -> Self {
         Self {
             animation,
-            renderer,
+            painter,
+            frame: DisplayList::new(),
             canvas,
             wanted,
             scene: Scene::new(),
@@ -51,13 +56,14 @@ impl SurfaceRenderer for Preview {
         );
         self.scene.reset();
         self.animation.sample(self.wanted.get());
-        self.renderer.render(
+        self.painter.paint(
             &self.animation,
-            &mut self.scene,
+            &mut self.frame,
             viewport,
             self.canvas,
             scale,
         );
+        scenery_render::vello::encode(&self.frame, &mut self.scene);
         if let Err(error) =
             cx.render_vello(&self.scene, *self.animation.background())
             && !std::mem::replace(&mut self.reported, true)

@@ -14,7 +14,7 @@ audio = ["vello_winit_motiongfx/audio"]
 
 [dependencies]
 motiongfx_2d = { workspace = true }
-vello_motiongfx = { workspace = true }
+scenery_render = { workspace = true, features = ["vello"] }
 # The playback clock and audio sync the winit preview uses.
 vello_winit_motiongfx = { workspace = true }
 vello = { workspace = true }
