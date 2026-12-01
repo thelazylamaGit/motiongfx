@@ -42,7 +42,12 @@ to `compile` runs in order, like `chain`.
   them `interval` apart. Groups accept any iterator, so
   `all(items.iter().map(|item| item.fade_in()))` builds one per item.
 - `wait(duration)` pauses. Inside `all` it doesn't delay siblings; use
-  `.delay(duration)` on an animation for that.
+  `.delay(duration)` on an animation for that, or `.wait(duration)` to hold
+  after it.
+- `.back()` returns every property an animation changes to where it would
+  have settled, all together after it ends: `fill.to(WHITE).back()` flashes
+  and fades back. Timing after `.back()` applies to the return. See
+  [returning](#returning-with-back).
 - `marker("name")` names a point in time, read back with
   `compiled.marker("name")` (for example a loop point). Names must be unique.
 - `event(payload, length)` puts a payload for another crate on the timeline,
@@ -185,6 +190,22 @@ overlap. Animations of a point and one of its axes still overlap for now.
 Cutting doesn't change group timing. A cut hands over the value but not the
 speed, so give animations that interrupt often an ease-out curve
 (`cubic::ease_out`): with an ease-in curve they stall until the last one. See [interruption](../../docs/interruption.md).
+
+## Returning with `.back()`
+
+```rust,ignore
+// Flash white over 40 ms, fade back over 100 ms; a retrigger takes over.
+fill.to(WHITE).over(ms(40)).back().over(ms(100)).interrupt()
+```
+
+A property returns to the value it would have settled at without the
+animation: its value before it, or, if the animation interrupted an earlier
+one that also returns, where that one would have returned to (so a flash lit
+again mid-fade still ends on the original colour); if it cut any other
+animation, where that one was heading. Sounds and markers aren't returned.
+`.interrupt()` and `.back()` work in either order. Core provides the same
+with `TimelineBuilder::back` and `TrackFragment::with_back`. See
+[back](../../docs/back.md).
 
 ## Spring changes
 

@@ -634,3 +634,130 @@ fn events_are_read_by_payload_type_and_ignored_by_markers() {
 fn easing_an_event_panics() {
     let _ = event::<Items, _>(Beep(0), ms(10)).ease(ease::linear);
 }
+
+/// `x` of item 0 at each `(ms, x)` in turn, after compiling `animation`.
+fn check_x(animation: Animation<Items>, expected: &[(u64, f64)]) {
+    let mut compiled = scene().compile([animation]);
+    for &(time, x) in expected {
+        assert_eq!(item(&mut compiled, time, 0).x, x, "at {time} ms");
+    }
+}
+
+#[test]
+fn back_returns_after_the_animation() {
+    check_x(
+        x(0).to(10.0).back(),
+        &[(100, 10.0), (150, 5.0), (200, 0.0), (50, 5.0)],
+    );
+}
+
+#[test]
+fn back_returns_every_property_of_a_group_together() {
+    let mut compiled = scene().compile([chain([
+        x(0).to(10.0),
+        y(0).to(4.0).over(ms(200)),
+    ])
+    .back()]);
+    let returned = item(&mut compiled, 500, 0);
+    assert_eq!((returned.x, returned.y), (0.0, 0.0));
+    // Both return together once the chain ends at 300 ms.
+    let halfway = item(&mut compiled, 350, 0);
+    assert_eq!((halfway.x, halfway.y), (5.0, 2.0));
+}
+
+#[test]
+fn timing_after_back_applies_to_the_return() {
+    check_x(
+        x(0).to(10.0).back().over(ms(400)).ease(ease::linear),
+        &[(100, 10.0), (300, 5.0), (500, 0.0)],
+    );
+}
+
+#[test]
+fn wait_holds_before_returning() {
+    check_x(
+        x(0).to(10.0).wait(ms(100)).back(),
+        &[(150, 10.0), (250, 5.0), (300, 0.0)],
+    );
+}
+
+#[test]
+fn a_property_changed_twice_returns_once() {
+    check_x(
+        chain([x(0).to(5.0), x(0).to(10.0)]).back(),
+        &[(200, 10.0), (300, 0.0)],
+    );
+}
+
+#[test]
+fn interrupt_works_before_or_after_back() {
+    // A second flash retriggers halfway through the first's change
+    // (x = 5), heads for 10 again, then returns to 0, not to 5.
+    let flash = |interrupt_first: bool| {
+        let change = x(0).to(10.0);
+        if interrupt_first {
+            change.interrupt().back()
+        } else {
+            change.back().interrupt()
+        }
+    };
+    for interrupt_first in [true, false] {
+        check_x(
+            all([
+                flash(interrupt_first),
+                flash(interrupt_first).delay(ms(50)),
+            ]),
+            &[(150, 10.0), (250, 0.0), (75, 6.25)],
+        );
+    }
+}
+
+#[test]
+fn back_on_a_wait_or_marker_changes_nothing() {
+    check_x(
+        chain([wait(ms(100)).back(), x(0).to(10.0)]),
+        &[(200, 10.0)],
+    );
+    check_x(
+        chain([marker("m").back(), x(0).to(10.0)]),
+        &[(100, 10.0)],
+    );
+}
+
+#[test]
+fn signals_return_too() {
+    let progress = signal(0.0_f64);
+    let mut compiled = scene().compile([progress.to(1.0).back()]);
+    compiled.sample(ms(100));
+    assert_eq!(
+        *compiled.world().signal_value(&progress).unwrap(),
+        1.0
+    );
+    compiled.sample(ms(200));
+    assert_eq!(
+        *compiled.world().signal_value(&progress).unwrap(),
+        0.0
+    );
+}
+
+#[test]
+fn back_returns_a_whole_once_not_its_parts() {
+    // Returning both the whole item and its `x` would change aliasing
+    // fields at the same instant, which `compile` rejects.
+    let whole = Property::discrete(0, path!(Item));
+    let target = Item {
+        x: 10.0,
+        y: 4.0,
+        caption: "set".into(),
+    };
+    for whole_first in [true, false] {
+        let set = whole.set(target.clone());
+        let changes = if whole_first {
+            chain([set, x(0).to(20.0)])
+        } else {
+            chain([x(0).to(20.0), set])
+        };
+        let mut compiled = scene().compile([changes.back()]);
+        assert_eq!(item(&mut compiled, 1000, 0), Item::default());
+    }
+}

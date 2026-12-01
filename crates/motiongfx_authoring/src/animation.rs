@@ -10,11 +10,12 @@
 //! `docs/authoring-redesign.md` for the representation and its costs.
 
 use crate::{
-    CompileContext, Field, Interp, Property, Spring, SpringError,
-    Target, World,
+    AnimationDefaults, CompileContext, Field, Interp, Property,
+    Spring, SpringError, Target, World, bindings::PropertyKey,
 };
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
+use std::collections::HashSet;
 use std::{
     any::Any, borrow::Cow, panic::Location, sync::Arc, time::Duration,
 };
@@ -56,6 +57,10 @@ enum Node<M> {
     /// property; see [`Animation::interrupt`]. Boxed so the common nodes
     /// stay small.
     Interrupt(Box<Animation<M>>),
+    /// The animation, then every property it changes returning to its
+    /// settled value with this timing; see [`Animation::back`]. Boxed like
+    /// `Interrupt`.
+    Back(Box<Animation<M>>, Timing),
 }
 
 #[derive(Clone, Copy)]
@@ -84,6 +89,9 @@ impl<M> Clone for Animation<M> {
                 Node::Event(payload.clone(), *length)
             }
             Node::Interrupt(inner) => Node::Interrupt(inner.clone()),
+            Node::Back(inner, timing) => {
+                Node::Back(inner.clone(), timing.clone())
+            }
         })
     }
 }
@@ -126,6 +134,11 @@ impl<M> std::fmt::Debug for Animation<M> {
             Node::Interrupt(inner) => {
                 f.debug_tuple("Interrupt").field(inner).finish()
             }
+            Node::Back(inner, timing) => f
+                .debug_tuple("Back")
+                .field(inner)
+                .field(&format_args!("{}", timing.location))
+                .finish(),
         }
     }
 }
@@ -169,6 +182,42 @@ pub trait Step<M>: Send + Sync + 'static {
         context: &mut CompileContext<'_, M>,
         timing: &Timing,
     ) -> TrackFragment;
+
+    /// The property [`Animation::back`] returns for this change, or
+    /// `None` (the default) for a step that changes no property, such as
+    /// a sound.
+    fn back_key(
+        &self,
+        context: &mut CompileContext<'_, M>,
+    ) -> Option<ReturnKey> {
+        let _ = context;
+        None
+    }
+
+    /// Add a return of this change's property with `timing`, usually
+    /// through [`lower_return`]. Only called for a step whose
+    /// [`back_key`](Self::back_key) is `Some`.
+    fn lower_back(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        let _ = (context, timing);
+        TrackFragment::new()
+    }
+}
+
+/// The property a change returns with [`Animation::back`], so a property
+/// changed several times inside one animation returns once.
+pub struct ReturnKey(PropertyKey);
+
+impl ReturnKey {
+    /// The key of `property`.
+    pub fn of<I: SubjectId, S: 'static, T>(
+        property: Property<I, S, T>,
+    ) -> Self {
+        Self(PropertyKey::of(property))
+    }
 }
 
 const GROUP_TIMING: &str = "groups, waits and markers have no timing of \
@@ -200,7 +249,9 @@ impl<M: 'static> Animation<M> {
     #[track_caller]
     fn motion(&mut self) -> &mut Motion {
         match &mut self.0 {
-            Node::Step(_, timing) => &mut timing.motion,
+            Node::Step(_, timing) | Node::Back(_, timing) => {
+                &mut timing.motion
+            }
             Node::Interrupt(inner) => inner.motion(),
             Node::Event(..) => panic!("{EVENT_TIMING}"),
             Node::Group(..) | Node::Wait(_) | Node::Marker(..) => {
@@ -314,6 +365,94 @@ impl<M: 'static> Animation<M> {
         }
     }
 
+    /// After this animation, return every property it changes to the
+    /// value it would have settled at without it, all together. Timing
+    /// set after `.back()` (`.over()`, `.ease()`, `.spring()`) applies to
+    /// the return; without it the scene defaults apply.
+    ///
+    /// The settled value is the property's value before this animation,
+    /// so a highlight goes back to how it was. If this animation
+    /// [interrupts](Self::interrupt) an earlier one that also returns,
+    /// it goes back to where that one would have; if it cuts any other
+    /// animation, to where that one was heading. So a flash that
+    /// retriggers mid-way still ends on the original colour.
+    ///
+    /// Sounds and markers inside aren't returned. On a wait, marker or
+    /// sound, `.back()` changes nothing. `.interrupt()` and `.back()` may
+    /// come in either order; both make the return part of the
+    /// interrupting animation.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::ms;
+    /// use motiongfx_authoring::{Animation, signal};
+    /// let glow = signal(0.0);
+    /// // Up to 1 over 40 ms, then back to 0 over 100 ms; a retrigger
+    /// // takes over and still ends at 0.
+    /// let flash: Animation<()> = glow
+    ///     .to(1.0)
+    ///     .over(ms(40))
+    ///     .back()
+    ///     .over(ms(100))
+    ///     .interrupt();
+    /// ```
+    #[track_caller]
+    pub fn back(self) -> Self {
+        match self.0 {
+            // Nothing inside to return.
+            Node::Wait(_) | Node::Marker(..) | Node::Event(..) => {
+                self
+            }
+            // Keep `.interrupt()` outermost, so the return is part of the
+            // interrupting animation.
+            Node::Interrupt(inner) => {
+                Self(Node::Interrupt(Box::new(inner.back())))
+            }
+            node => Self(Node::Back(
+                Box::new(Self(node)),
+                Timing {
+                    motion: Motion::Tween {
+                        over: None,
+                        ease: None,
+                    },
+                    location: Location::caller(),
+                },
+            )),
+        }
+    }
+
+    /// Wait `duration` after this animation: the counterpart of
+    /// [`delay`](Self::delay). Same as `chain([animation, wait(duration)])`.
+    pub fn wait(self, duration: Duration) -> Self {
+        chain([self, wait(duration)])
+    }
+
+    /// Adds the property each change in this animation returns to
+    /// `returns`, in order; see [`Self::widest_returns`].
+    fn collect_returns<'a>(
+        &'a self,
+        context: &mut CompileContext<'_, M>,
+        returns: &mut Vec<(ReturnKey, &'a dyn Step<M>)>,
+    ) {
+        match &self.0 {
+            Node::Step(step, _) => {
+                if let Some(key) = step.back_key(context) {
+                    returns.push((key, &**step));
+                }
+            }
+            Node::Group(_, children) => {
+                for child in children {
+                    child.collect_returns(context, returns);
+                }
+            }
+            Node::Interrupt(inner) | Node::Back(inner, _) => {
+                inner.collect_returns(context, returns);
+            }
+            Node::Wait(_) | Node::Marker(..) | Node::Event(..) => {}
+        }
+    }
+
     /// Lower this tree into one core fragment, in source order. Child
     /// fragments stream straight into core's combinators.
     pub(crate) fn lower(
@@ -348,8 +487,36 @@ impl<M: 'static> Animation<M> {
             Node::Interrupt(inner) => {
                 inner.lower(context).interrupting()
             }
+            Node::Back(inner, timing) => {
+                let fragment = inner.lower(context);
+                let mut returns = Vec::new();
+                inner.collect_returns(context, &mut returns);
+                let returns = widest_returns(returns)
+                    .map(|step| step.lower_back(context, timing))
+                    .collect::<Vec<_>>();
+                fragment.with_back(returns.ord_all())
+            }
         }
     }
+}
+
+/// The steps to return, one per property: the first change of each, and
+/// none for a part (`position.x`) whose whole (`position`) also returns.
+/// Linear in the number of changes: each is a set lookup, plus one per
+/// wider path it has.
+fn widest_returns<M>(
+    returns: Vec<(ReturnKey, &dyn Step<M>)>,
+) -> impl Iterator<Item = &dyn Step<M>> {
+    let all = returns
+        .iter()
+        .map(|(key, _)| key.0.clone())
+        .collect::<HashSet<_>>();
+    let mut kept = HashSet::new();
+    returns.into_iter().filter_map(move |(key, step)| {
+        let covered =
+            key.0.wholes().any(|whole| all.contains(&whole));
+        (!covered && kept.insert(key.0)).then_some(step)
+    })
 }
 
 /// `flow` gives each child a slot `interval` apart, but a marker takes no
@@ -541,10 +708,23 @@ where
     }
 }
 
-/// An object-field change: the compact target plus the target function.
-struct PropertyStep<P, F> {
+/// What a change sets its property to, as an animation keeps it until it
+/// compiles (possibly more than once).
+#[derive(Clone)]
+pub(crate) enum Change<T, F> {
+    /// A value, given to core as data: no closure, so no allocation.
+    To(T),
+    /// A calculation from the value at the change's start.
+    With(F),
+}
+
+/// The calculation type of a change to a fixed value, which has none.
+pub(crate) type NoCalculation<T> = fn(&T) -> T;
+
+/// An object-field change: the field and what it changes to.
+struct PropertyStep<P: PropertySource, F> {
     source: P,
-    target: F,
+    target: Change<P::Value, F>,
 }
 
 impl<M, P, F> Step<M> for PropertyStep<P, F>
@@ -560,14 +740,42 @@ where
         timing: &Timing,
     ) -> TrackFragment {
         let property = self.source.property();
-        lower_change(context, property, self.target.clone(), timing)
+        match &self.target {
+            Change::To(value) => {
+                lower_to(context, property, value.clone(), timing)
+            }
+            Change::With(calculate) => lower_change(
+                context,
+                property,
+                calculate.clone(),
+                timing,
+            ),
+        }
+    }
+
+    fn back_key(
+        &self,
+        _: &mut CompileContext<'_, M>,
+    ) -> Option<ReturnKey> {
+        Some(ReturnKey::of(self.source.property()))
+    }
+
+    fn lower_back(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        lower_return(context, self.source.property(), timing)
     }
 }
 
-/// A change to `source`, whose target is calculated from the value at
-/// the change's start. Shared by [`Property`] and [`Target`] methods.
+/// A change of `source` to `target`. Shared by [`Property`] and
+/// [`Target`] methods.
 #[track_caller]
-pub(crate) fn change<M, P, F>(source: P, target: F) -> Animation<M>
+pub(crate) fn change<M, P, F>(
+    source: P,
+    target: Change<P::Value, F>,
+) -> Animation<M>
 where
     M: 'static,
     P: PropertySource,
@@ -603,27 +811,94 @@ where
             AnimationErrorKind::DiscreteSpring,
         );
     }
+    let defaults = context.defaults;
     let action = context
         .builder
         .act_builder(property.id, property.path, target)
         .with_interp(property.interp.function());
+    let played = play(action, timing, defaults);
+    finish(context, timing, played)
+}
+
+/// Register a change of `property` to the fixed `value` with the core
+/// builder, timed like [`lower_change`].
+pub(crate) fn lower_to<M, I, S, T>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    value: T,
+    timing: &Timing,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+{
+    if let Motion::Spring(_) = timing.motion
+        && let Interp::Discrete = property.interp
+    {
+        return report(
+            context,
+            timing,
+            AnimationErrorKind::DiscreteSpring,
+        );
+    }
+    let defaults = context.defaults;
+    let action = context
+        .builder
+        .to_builder(property.id, property.path, value)
+        .with_interp(property.interp.function());
+    let played = play(action, timing, defaults);
+    finish(context, timing, played)
+}
+
+/// Register a return of `property` to its settled value with the core
+/// builder, timed like [`lower_change`]. For [`Step::lower_back`].
+pub fn lower_return<M, I, S, T>(
+    context: &mut CompileContext<'_, M>,
+    property: Property<I, S, T>,
+    timing: &Timing,
+) -> TrackFragment
+where
+    M: 'static,
+    I: SubjectId,
+    S: Clone + ThreadSafe,
+    T: Clone + ThreadSafe,
+    World<M>: SubjectSource<I, S>,
+{
+    if let Motion::Spring(_) = timing.motion
+        && let Interp::Discrete = property.interp
+    {
+        return report(
+            context,
+            timing,
+            AnimationErrorKind::DiscreteSpring,
+        );
+    }
+    let defaults = context.defaults;
+    let action = context
+        .builder
+        .back_builder(property.id, property.path)
+        .with_interp(property.interp.function());
+    let played = play(action, timing, defaults);
+    finish(context, timing, played)
+}
+
+/// Play `action` with `timing`: a spring if set, otherwise its duration
+/// and ease, falling back to `defaults`.
+fn play<T: 'static>(
+    action: InterpActionBuilder<'_, T>,
+    timing: &Timing,
+    defaults: AnimationDefaults,
+) -> Result<(ActionId, TrackFragment), SpringError> {
     let id = action.id();
     let fragment = match &timing.motion {
         Motion::Spring(spring) => {
-            let result = action.with_spring(**spring).try_play();
-            match result {
-                Ok(fragment) => fragment,
-                Err(error) => {
-                    return report(
-                        context,
-                        timing,
-                        AnimationErrorKind::Spring(error),
-                    );
-                }
-            }
+            action.with_spring(**spring).try_play()?
         }
         Motion::Tween { over, ease } => {
-            let duration = over.unwrap_or(context.defaults.duration);
+            let duration = over.unwrap_or(defaults.duration);
             // An instant change has no in-between to ease. Storing none
             // saves its entry, and a sample at that exact time reaches the
             // value even under an ease that doesn't end at 1.
@@ -631,14 +906,30 @@ where
                 action.play(duration)
             } else {
                 action
-                    .with_ease(ease.unwrap_or(context.defaults.ease))
+                    .with_ease(ease.unwrap_or(defaults.ease))
                     .play(duration)
             }
         }
     };
-    // Remembered so `compile` can point an overlap at this line.
-    context.actions.push((id, timing.location));
-    fragment
+    Ok((id, fragment))
+}
+
+/// The fragment of a played change, recording where it was written so
+/// `compile` can point an overlap at that line; or its spring error.
+fn finish<M: 'static>(
+    context: &mut CompileContext<'_, M>,
+    timing: &Timing,
+    played: Result<(ActionId, TrackFragment), SpringError>,
+) -> TrackFragment {
+    match played {
+        Ok((id, fragment)) => {
+            context.actions.push((id, timing.location));
+            fragment
+        }
+        Err(error) => {
+            report(context, timing, AnimationErrorKind::Spring(error))
+        }
+    }
 }
 
 /// Record a problem with one change; it adds no time to the timeline.

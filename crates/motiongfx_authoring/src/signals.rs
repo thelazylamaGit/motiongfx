@@ -1,6 +1,7 @@
 //! Signals: animatable values that aren't part of any object, such as a
 //! progress value several objects follow.
 
+use crate::animation::{Change, NoCalculation};
 use crate::source::SourceId;
 use crate::{
     Animation, BindingPlan, Computed, Interp, Property, Source,
@@ -71,8 +72,10 @@ impl<T: Clone + ThreadSafe> Signal<T> {
     where
         T: Interpolation<Marker>,
     {
-        let value = value.into();
-        self.change(move |_| value.clone(), Interp::Smooth(T::interp))
+        self.change::<M, NoCalculation<T>>(
+            Change::To(value.into()),
+            Interp::Smooth(T::interp),
+        )
     }
     /// Replace the value instantly at the point where this is scheduled.
     #[track_caller]
@@ -80,9 +83,11 @@ impl<T: Clone + ThreadSafe> Signal<T> {
         &self,
         value: impl Into<T>,
     ) -> Animation<M> {
-        let value = value.into();
-        self.change(move |_| value.clone(), Interp::Discrete)
-            .over(Duration::ZERO)
+        self.change::<M, NoCalculation<T>>(
+            Change::To(value.into()),
+            Interp::Discrete,
+        )
+        .over(Duration::ZERO)
     }
     /// Animate by adding `delta` to the value at the change's start.
     #[track_caller]
@@ -95,7 +100,7 @@ impl<T: Clone + ThreadSafe> Signal<T> {
         D: Copy + ThreadSafe,
     {
         self.change(
-            move |v: &T| v.clone() + delta,
+            Change::With(move |v: &T| v.clone() + delta),
             Interp::Smooth(T::interp),
         )
     }
@@ -110,16 +115,19 @@ impl<T: Clone + ThreadSafe> Signal<T> {
         D: Copy + ThreadSafe,
     {
         self.change(
-            move |v: &T| v.clone() * factor,
+            Change::With(move |v: &T| v.clone() * factor),
             Interp::Smooth(T::interp),
         )
     }
     #[track_caller]
-    fn change<M: 'static>(
+    fn change<M: 'static, F>(
         &self,
-        target: impl Fn(&T) -> T + Clone + ThreadSafe,
+        target: Change<T, F>,
         interp: Interp<T>,
-    ) -> Animation<M> {
+    ) -> Animation<M>
+    where
+        F: Fn(&T) -> T + Clone + ThreadSafe,
+    {
         Animation::from_step(SignalStep {
             signal: self.clone(),
             target,
@@ -222,7 +230,7 @@ where
 /// scene compiles, so signals can be created without a scene.
 struct SignalStep<T, F> {
     signal: Signal<T>,
-    target: F,
+    target: Change<T, F>,
     interp: Interp<T>,
 }
 impl<M, T, F> crate::Step<M> for SignalStep<T, F>
@@ -236,17 +244,49 @@ where
         context: &mut crate::CompileContext<'_, M>,
         timing: &crate::Timing,
     ) -> TrackFragment {
-        let id = context.signals().register(&self.signal);
-        let property = Property {
-            id,
+        let property = self.property(context);
+        match &self.target {
+            Change::To(value) => crate::animation::lower_to(
+                context,
+                property,
+                value.clone(),
+                timing,
+            ),
+            Change::With(calculate) => crate::lower_change(
+                context,
+                property,
+                calculate.clone(),
+                timing,
+            ),
+        }
+    }
+
+    fn back_key(
+        &self,
+        context: &mut crate::CompileContext<'_, M>,
+    ) -> Option<crate::ReturnKey> {
+        Some(crate::ReturnKey::of(self.property(context)))
+    }
+
+    fn lower_back(
+        &self,
+        context: &mut crate::CompileContext<'_, M>,
+        timing: &crate::Timing,
+    ) -> TrackFragment {
+        let property = self.property(context);
+        crate::lower_return(context, property, timing)
+    }
+}
+impl<T: Clone + ThreadSafe, F> SignalStep<T, F> {
+    /// The signal's slot in the scene being compiled, as a property.
+    fn property<M>(
+        &self,
+        context: &mut crate::CompileContext<'_, M>,
+    ) -> Property<SignalId, T, T> {
+        Property {
+            id: context.signals().register(&self.signal),
             path: path!(T),
             interp: self.interp,
-        };
-        crate::lower_change(
-            context,
-            property,
-            self.target.clone(),
-            timing,
-        )
+        }
     }
 }

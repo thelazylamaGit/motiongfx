@@ -4,7 +4,7 @@ use crate::*;
 use motiongfx::prelude::{ThreadSafe, TrackFragment};
 use motiongfx_authoring::{
     AnimationError, AnimationErrorKind, CompileContext, Field,
-    Property, Step, Timing, lower_change,
+    Property, ReturnKey, Step, Timing, lower_change, lower_return,
 };
 use std::{
     collections::HashMap, marker::PhantomData, ops::Range,
@@ -332,6 +332,25 @@ where
                 });
                 TrackFragment::silent(Duration::ZERO)
             }
+        }
+    }
+
+    // `lower` already reported a selection that doesn't resolve.
+    fn back_key(
+        &self,
+        context: &mut CompileContext<'_, M>,
+    ) -> Option<ReturnKey> {
+        self.property.resolve(context).ok().map(ReturnKey::of)
+    }
+
+    fn lower_back(
+        &self,
+        context: &mut CompileContext<'_, M>,
+        timing: &Timing,
+    ) -> TrackFragment {
+        match self.property.resolve(context) {
+            Ok(property) => lower_return(context, property, timing),
+            Err(_) => TrackFragment::new(),
         }
     }
 }

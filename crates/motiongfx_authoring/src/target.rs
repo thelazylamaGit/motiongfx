@@ -95,7 +95,10 @@ where
     where
         World<M>: SubjectSource<I, S>,
     {
-        crate::animation::change(self, target)
+        crate::animation::change(
+            self,
+            crate::animation::Change::With(target),
+        )
     }
 
     /// Animate to `value`.
@@ -104,8 +107,11 @@ where
     where
         World<M>: SubjectSource<I, S>,
     {
-        let value = value.into();
-        self.to_with(move |_| value.clone())
+        crate::animation::change::<
+            M,
+            _,
+            crate::animation::NoCalculation<T>,
+        >(self, crate::animation::Change::To(value.into()))
     }
 
     /// Replace the value instantly at the point where this is scheduled.

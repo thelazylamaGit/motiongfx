@@ -14,10 +14,12 @@ use motiongfx::action::{ActionKey, ActionTable, UntypedSubjectId};
 use motiongfx::prelude::{SubjectSource, ThreadSafe, Timeline};
 use motiongfx::subject::SubjectId;
 use std::any::{Any, TypeId};
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::collections::HashMap;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -67,6 +69,8 @@ impl std::error::Error for BindingError {}
 trait SubjectKey: ThreadSafe {
     fn as_any(&self) -> &dyn Any;
     fn equals(&self, other: &dyn SubjectKey) -> bool;
+    /// Hashes the subject, consistently with [`equals`](Self::equals).
+    fn hash_into(&self, state: &mut dyn Hasher);
     /// The ID its sequences are keyed by, if the timeline animates it.
     fn untyped(
         &self,
@@ -81,6 +85,9 @@ impl<I: SubjectId> SubjectKey for I {
     fn equals(&self, other: &dyn SubjectKey) -> bool {
         other.as_any().downcast_ref::<I>() == Some(self)
     }
+    fn hash_into(&self, mut state: &mut dyn Hasher) {
+        self.hash(&mut state);
+    }
     fn untyped(
         &self,
         table: &ActionTable,
@@ -93,7 +100,7 @@ impl<I: SubjectId> SubjectKey for I {
 }
 
 #[derive(Clone)]
-struct PropertyKey {
+pub(crate) struct PropertyKey {
     subject: Arc<dyn SubjectKey>,
     source: TypeId,
     path: &'static str,
@@ -104,8 +111,25 @@ fn paths_overlap(a: &str, b: &str) -> bool {
     long.strip_prefix(short)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
+/// Equal for the same field of the same subject, so returned properties
+/// can be found in a set.
+impl PartialEq for PropertyKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.path == other.path
+            && self.subject.equals(&*other.subject)
+    }
+}
+impl Eq for PropertyKey {}
+impl Hash for PropertyKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.source.hash(state);
+        self.path.hash(state);
+        self.subject.hash_into(state);
+    }
+}
 impl PropertyKey {
-    fn of<I: SubjectId, S: 'static, T>(
+    pub(crate) fn of<I: SubjectId, S: 'static, T>(
         property: Property<I, S, T>,
     ) -> Self {
         Self {
@@ -118,6 +142,20 @@ impl PropertyKey {
         self.source == other.source
             && self.subject.equals(&*other.subject)
             && paths_overlap(self.path, other.path)
+    }
+    /// The keys of the wholes this is part of, such as `position` and
+    /// the whole object for `position.x`.
+    pub(crate) fn wholes(&self) -> impl Iterator<Item = Self> + '_ {
+        // Every path starts with `.`, so each `.` after the first ends a
+        // wider path, and the empty path is the whole object.
+        self.path
+            .match_indices('.')
+            .map(|(at, _)| &self.path[..at])
+            .map(|path| Self {
+                subject: self.subject.clone(),
+                source: self.source,
+                path,
+            })
     }
     fn untyped(
         &self,
@@ -595,37 +633,39 @@ impl<W: 'static> BindingPlan<W> {
         self.prepared = false;
         let count = self.nodes.len();
         let table = timeline.action_table();
-        // Every animated sequence, grouped by subject and source type, so
-        // finding the ones a property overlaps is one lookup.
-        let mut sequences: HashMap<
-            (UntypedSubjectId, TypeId),
-            Vec<ActionKey>,
-        > = HashMap::new();
-        for track in timeline.tracks() {
-            for (key, _) in track.sequences_spans() {
-                sequences
-                    .entry((
-                        *key.subject_id(),
-                        key.field().source_id(),
-                    ))
-                    .or_default()
-                    .push(*key);
-            }
-        }
+        // Every animated sequence, sorted by subject and source type, so the
+        // ones a property overlaps are one binary search away. Built on
+        // first use: a plan whose bindings read and write no properties
+        // never needs it.
+        let group = |key: &ActionKey| {
+            (*key.subject_id(), key.field().source_id())
+        };
+        let sequences = OnceCell::new();
         let overlapping = |property: &PropertyKey| {
-            property
-                .untyped(table)
-                .and_then(|subject| {
-                    sequences.get(&(subject, property.source))
-                })
-                .into_iter()
-                .flatten()
-                .filter(|key| {
-                    paths_overlap(
-                        property.path,
-                        key.field().field_path(),
-                    )
-                })
+            let keys: &[ActionKey] = sequences.get_or_init(|| {
+                let mut keys = timeline
+                    .tracks()
+                    .iter()
+                    .flat_map(|track| track.sequences_spans())
+                    .map(|(key, _)| *key)
+                    .collect::<Vec<_>>();
+                keys.sort_unstable_by_key(group);
+                keys
+            });
+            let same_group = match property.untyped(table) {
+                Some(subject) => {
+                    let wanted = (subject, property.source);
+                    let start = keys
+                        .partition_point(|key| group(key) < wanted);
+                    let len = keys[start..]
+                        .partition_point(|key| group(key) == wanted);
+                    &keys[start..start + len]
+                }
+                None => &[],
+            };
+            same_group.iter().filter(|key| {
+                paths_overlap(property.path, key.field().field_path())
+            })
         };
 
         // `predecessors[node]` must run before `node`. A `bind_mut` writes

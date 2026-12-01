@@ -21,8 +21,9 @@ pub use background::{Background, BackgroundId, BackgroundProperty};
 pub mod bindings;
 mod input;
 pub use animation::{
-    Animation, AnimationError, AnimationErrorKind, MarkerName, Step,
-    Timing, all, any, chain, event, flow, lower_change, marker, wait,
+    Animation, AnimationError, AnimationErrorKind, MarkerName,
+    ReturnKey, Step, Timing, all, any, chain, event, flow,
+    lower_change, lower_return, marker, wait,
 };
 mod macros;
 mod object;
@@ -186,7 +187,10 @@ where
     where
         World<M>: SubjectSource<I, S>,
     {
-        animation::change(self, target)
+        animation::change(
+            self,
+            crate::animation::Change::With(target),
+        )
     }
 
     /// Animate to `value`.
@@ -195,8 +199,10 @@ where
     where
         World<M>: SubjectSource<I, S>,
     {
-        let value = value.into();
-        self.to_with(move |_| value.clone())
+        animation::change::<M, _, crate::animation::NoCalculation<T>>(
+            self,
+            crate::animation::Change::To(value.into()),
+        )
     }
 
     /// Replace the value instantly at the point where this is scheduled.
