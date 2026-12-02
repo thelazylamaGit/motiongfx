@@ -26,8 +26,9 @@ use criterion::{
     criterion_main,
 };
 use motiongfx_2d::Painter;
+use motiongfx_2d::View;
 use motiongfx_2d::{CompiledScene, Size};
-use scenery_render::DisplayList;
+use scenery_render::vello::Recorder;
 
 #[allow(dead_code, reason = "only `build_animation` is used here")]
 #[path = "../examples/sorting.rs"]
@@ -139,7 +140,11 @@ fn bench_sample(c: &mut Criterion) {
         let mut group = c.benchmark_group("encode");
         let size = Size::new(1280.0, 720.0);
         let mut painter = Painter::default();
-        let mut list = DisplayList::new();
+        let view = View {
+            viewport: size,
+            canvas: size,
+            scale_factor: 1.0,
+        };
         let mut scene = vello::Scene::new();
         animation.sample(duration / 2);
         group.bench_function(
@@ -148,9 +153,10 @@ fn bench_sample(c: &mut Criterion) {
                 b.iter(|| {
                     scene.reset();
                     painter.paint(
-                        &animation, &mut list, size, size, 1.0,
+                        &animation,
+                        view,
+                        &mut Recorder::new(&mut scene),
                     );
-                    scenery_render::vello::encode(&list, &mut scene);
                     black_box(&scene);
                 })
             },

@@ -12,7 +12,7 @@ current APIs, rationale and future options.
 | 2D state/storage, shape builders/handles, geometry, styles, attachments, 2D camera semantics | `motiongfx_2d` |
 | Font shaping/layout, glyph/source mappings and bounds | `motiongfx_text` |
 | Display list and Vello command recording | `scenery_render` |
-| Walking sampled objects into a display list, and its caches | `motiongfx_2d` (`Painter`) |
+| Painting sampled objects into a sink, and its caches | `motiongfx_2d` (`Painter`) |
 | Native window/surface/clock/controls | `vello_winit_motiongfx` |
 | Serialized documents, named registries and compilation | Existing `motiongfx_scene`, distinct from live authoring |
 
@@ -67,8 +67,8 @@ still applies the existing core timeline, evaluates prepared native bindings,
 then runs callbacks in registration order. Standalone signals, `.map`,
 `computed`, `computed!`, partial styles and typed tips retain their semantics.
 
-`motiongfx_2d::Painter` consumes read-only sampled model state and fills a
-`scenery_render::DisplayList`. It owns path traces, text layouts and
+`motiongfx_2d::Painter` consumes read-only sampled model state and paints it
+into a `scenery_render::Sink`. It owns path traces, text layouts and
 rounded-triangle caches, initialized on first
 draw and updated by their existing input keys. These no longer live in model
 subjects or shared finalization. Built-in authoring field targets store IDs and

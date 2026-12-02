@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kurbo::{Affine, BezPath};
 use peniko_motiongfx::trace::Trace;
-use scenery_render::{DisplayList, Paint};
+use scenery_render::{Paint, Sink, StrokePaint};
 
 use super::outline::Outline;
 use crate::Path;
@@ -13,7 +13,7 @@ use crate::Path;
 pub(crate) struct PathGeometry {
     source: Arc<BezPath>,
     range: (f64, f64),
-    /// Shared with each frame's display list rather than copied into it.
+    /// Shared with the sink each frame rather than copied.
     pub(crate) visible: Arc<BezPath>,
     #[cfg(test)]
     pub(crate) rebuilds: usize,
@@ -36,7 +36,7 @@ impl PathGeometry {
     pub(crate) fn paint(
         &mut self,
         path: &Path,
-        list: &mut DisplayList,
+        sink: &mut impl Sink,
         screen: Affine,
     ) {
         if !Arc::ptr_eq(&self.source, &path.geometry)
@@ -65,13 +65,15 @@ impl PathGeometry {
                 path.transform.scale,
                 -path.transform.scale,
             );
-        let stroke = list.stroke(style, color);
-        list.path(
+        sink.path(
             xf,
-            self.visible.clone(),
+            &self.visible,
             Paint {
                 fill: None,
-                stroke: Some(stroke),
+                stroke: Some(StrokePaint {
+                    style: &style,
+                    color,
+                }),
             },
         );
     }

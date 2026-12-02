@@ -18,7 +18,8 @@
 //! For custom drawing without a compiled scene, implement [`VelloDemo`]
 //! and run it with [`VelloWinitApp`].
 #![warn(missing_docs)]
-use scenery_render::DisplayList;
+use motiongfx_2d::View;
+use scenery_render::vello::Recorder;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vello::kurbo::Size;
@@ -137,7 +138,6 @@ impl Window {
         let mut app = VelloWinitApp::new(AnimationDemo {
             animation,
             painter: self.painter,
-            frame: DisplayList::new(),
             title: self.title,
             canvas: self.canvas,
             viewport: self.canvas,
@@ -153,9 +153,6 @@ impl Window {
 
 struct AnimationDemo {
     painter: motiongfx_2d::Painter,
-    /// The display list each frame is painted into, kept for its
-    /// allocations.
-    frame: DisplayList,
     animation: motiongfx_2d::CompiledScene,
     title: &'static str,
     canvas: Size,
@@ -187,14 +184,16 @@ impl VelloDemo for AnimationDemo {
         playback: PlaybackState,
     ) {
         self.animation.sample(playback.time);
+        let view = View {
+            viewport: self.viewport,
+            canvas: self.canvas,
+            scale_factor: dpi,
+        };
         self.painter.paint(
             &self.animation,
-            &mut self.frame,
-            self.viewport,
-            self.canvas,
-            dpi,
+            view,
+            &mut Recorder::new(scene),
         );
-        scenery_render::vello::encode(&self.frame, scene);
     }
 }
 

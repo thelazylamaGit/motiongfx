@@ -33,7 +33,7 @@ engine, build a complete editor, or introduce ECS.
 | [`peniko_motiongfx`](../crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
 | [`motiongfx_text`](../crates/motiongfx_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
 | [`motiongfx_audio`](../crates/motiongfx_audio/README.md) | Sound events (notes on synth/SoundFont instruments, sample plays) as `Animation`s, voices, mixing, offline rendering and live playback (`Player`/`Mixer`; cpal output behind a feature). Depends on authoring only; no window or graphics. |
-| [`scenery_render`](../crates/scenery_render/README.md) | The display list a frame draws (one vector per primitive kind, side tables) and, with feature `vello`, its Vello encoder. No MotionGfx dependency; `motiongfx_2d`'s `Painter` fills the list from sampled objects. See [render.md](render.md). |
+| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into, the `DisplayList` that records one (one vector per primitive kind, side tables), and the backends: with feature `vello`, a recorder writing straight into a `vello::Scene`. No MotionGfx dependency; `motiongfx_2d`'s `Painter` paints sampled objects into any sink. See [render.md](render.md). |
 | [`vello_winit_motiongfx`](../crates/vello_winit_motiongfx/README.md) | Native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio()` drives `motiongfx_audio` from the clock. |
 | [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the sampled scene into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `vello_winit_motiongfx`. Depends on a local zgui fork checkout (`../../zgui`). The examples use it with their `zgui` feature. |
 
@@ -63,7 +63,7 @@ Implementation entry points:
   [reactive input registration](../crates/motiongfx_authoring/src/input.rs),
   [shared finalisation/sampling](../crates/motiongfx_authoring/src/scene.rs), and
   [painting](../crates/motiongfx_2d/src/paint/mod.rs) into a
-  [display list](../crates/scenery_render/src/lib.rs).
+  [sink](../crates/scenery_render/src/sink.rs).
 - [Direct update target borrowing](../crates/motiongfx_2d/src/updates.rs) and
   [native host](../crates/vello_winit_motiongfx/src/lib.rs).
 
@@ -146,8 +146,8 @@ methods, so authoring stays free of graphics types.
    See [the authoring redesign](authoring-redesign.md) for the representation.
 4. Sampling applies the core timeline, then evaluates the bindings whose
    inputs may have changed, in the prepared dependency order.
-5. The host's `motiongfx_2d::Painter` reads sampled graphics into a
-   `scenery_render::DisplayList`, which the Vello backend records as scene
+5. The host's `motiongfx_2d::Painter` paints sampled graphics into a
+   `scenery_render` sink; the Vello recorder writes them as scene
    commands. The painter's caches initialize lazily on first painting and
    remain outside sampled/baked subject state.
    Geometry/text caches can reuse prepared data, but this is not automatic

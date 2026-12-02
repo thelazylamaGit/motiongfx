@@ -139,5 +139,5 @@ mod canvas;
 mod paint;
 mod rectangle;
 pub use canvas::{Canvas, DrawObject};
-pub use paint::Painter;
+pub use paint::{Painter, View};
 pub use rectangle::{Rectangle, RectangleId, anchor};

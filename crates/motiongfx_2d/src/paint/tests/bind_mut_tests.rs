@@ -226,8 +226,9 @@ fn quadratic_updates_match_de_casteljau_reuse_geometry_and_rewind() {
         let size = Size::new(1120.0, 800.0);
         renderer.render(&animation, &mut rendered, size, size, 1.0);
         let geometry = animation.get(curve).geometry.clone();
-        let rebuilds =
-            renderer.path_geometry[curve.id().index()].rebuilds;
+        let rebuilds = renderer.painter.path_geometry
+            [curve.id().index()]
+        .rebuilds;
         animation.sample(ms(time));
         rendered.reset();
         renderer.render(&animation, &mut rendered, size, size, 1.0);
@@ -236,7 +237,8 @@ fn quadratic_updates_match_de_casteljau_reuse_geometry_and_rewind() {
             &animation.get(curve).geometry
         ));
         assert_eq!(
-            renderer.path_geometry[curve.id().index()].rebuilds,
+            renderer.painter.path_geometry[curve.id().index()]
+                .rebuilds,
             rebuilds
         );
     }

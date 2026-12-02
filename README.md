@@ -63,8 +63,8 @@ let track = [
 - [`motiongfx_authoring`](crates/motiongfx_authoring): shared typed scene,
   sequence, signal and computed authoring.
 - [`motiongfx_2d`](crates/motiongfx_2d): portable 2D objects, styles and geometry.
-- [`scenery_render`](crates/scenery_render): the display list a frame draws, and
-  its Vello renderer.
+- [`scenery_render`](crates/scenery_render): what a frame draws, and the
+  backends that draw it.
 - [`vello_winit_motiongfx`](crates/vello_winit_motiongfx): native preview host.
 - [`bevy_motiongfx`](crates/bevy_motiongfx): the Bevy backend.
 - [Moxie](https://github.com/voxell-tech/moxie): a visual editor for

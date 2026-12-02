@@ -45,10 +45,16 @@ fn frame(
     animation.sample(time);
     let mut frame = vello::Scene::new();
     let canvas = Size::new(CANVAS.0, CANVAS.1);
-    let mut list = scenery_render::DisplayList::new();
-    motiongfx_2d::Painter::default()
-        .paint(animation, &mut list, canvas, canvas, 1.0);
-    scenery_render::vello::encode(&list, &mut frame);
+    let view = motiongfx_2d::View {
+        viewport: canvas,
+        canvas,
+        scale_factor: 1.0,
+    };
+    motiongfx_2d::Painter::default().paint(
+        animation,
+        view,
+        &mut scenery_render::vello::Recorder::new(&mut frame),
+    );
     frame
 }
 

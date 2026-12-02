@@ -373,8 +373,8 @@ fn rounded_tip_radius_is_reactive_seekable_and_geometry_cache_ignores_style_chan
         rendered.reset();
         renderer.render(&animation, &mut rendered, size, size, 1.0);
         assert_eq!(animation.get(line.end_tip).radius, radius);
-        let cache =
-            &renderer.triangle_geometry[line.end_tip.id().index()];
+        let cache = &renderer.painter.triangle_geometry
+            [line.end_tip.id().index()];
         assert_eq!(cache.rebuilds, rebuilds);
         assert_eq!(
             cache

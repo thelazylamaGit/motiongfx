@@ -279,7 +279,7 @@ fn mixed_text_and_rectangle_objects_render_in_insertion_order() {
         None,
         &Rect::new(-5.0, -5.0, 5.0, 5.0).to_rounded_rect(0.0),
     );
-    let prepared = renderer.fonts_mut().layout(
+    let prepared = renderer.painter.fonts_mut().layout(
         "A".into(),
         &motiongfx_text::LayoutStyle {
             size: 7.0,
@@ -370,7 +370,9 @@ fn anchored_text_inherits_parent_motion_and_keeps_independent_local_animation()
         );
         assert_eq!(rendered.encoding().resources.glyph_runs.len(), 1);
         assert_eq!(
-            renderer.text_layouts[label.id().index()].fonts.builds(),
+            renderer.painter.text_layouts[label.id().index()]
+                .fonts
+                .builds(),
             1
         );
     }

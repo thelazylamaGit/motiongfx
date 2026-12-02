@@ -1,8 +1,6 @@
 //! Tests of painting, and of authoring behaviour observed through what is
-//! painted. They compare Vello encodings, so the display list is encoded
-//! through `scenery_render`'s Vello backend as hosts do.
-
-use std::ops::{Deref, DerefMut};
+//! painted. They compare Vello encodings, recording through
+//! `scenery_render`'s Vello recorder as hosts do.
 
 pub(super) use super::path_cache::PathGeometry;
 pub(super) use crate::*;
@@ -13,15 +11,13 @@ pub(super) use std::time::Duration;
 pub(super) use vello::kurbo::Stroke;
 pub(super) use vello::peniko::Fill;
 
-use super::Painter;
-use scenery_render::DisplayList;
+use super::{Painter, View};
+use scenery_render::vello::Recorder;
 
-/// A painter that encodes each frame straight into a `vello::Scene`, as
-/// the hosts do. Derefs to the [`Painter`] to reach its caches.
+/// Paints each frame straight into a `vello::Scene`, as the hosts do.
 #[derive(Default)]
 pub(super) struct Renderer {
-    painter: Painter,
-    list: DisplayList,
+    pub(super) painter: Painter,
 }
 
 impl Renderer {
@@ -31,55 +27,35 @@ impl Renderer {
         scene: &mut vello::Scene,
         viewport: Size,
         canvas: Size,
-        dpi: f64,
+        scale_factor: f64,
     ) {
-        self.painter.paint(
-            animation,
-            &mut self.list,
+        let view = View {
             viewport,
             canvas,
-            dpi,
+            scale_factor,
+        };
+        self.painter.paint(
+            animation,
+            view,
+            &mut Recorder::new(scene),
         );
-        scenery_render::vello::encode(&self.list, scene);
     }
-}
-
-impl Deref for Renderer {
-    type Target = Painter;
-    fn deref(&self) -> &Painter {
-        &self.painter
-    }
-}
-
-impl DerefMut for Renderer {
-    fn deref_mut(&mut self) -> &mut Painter {
-        &mut self.painter
-    }
-}
-
-/// Paints one object into a fresh display list and encodes it into
-/// `scene`, for tests that check how a single object is drawn.
-fn encode_one(
-    scene: &mut vello::Scene,
-    paint: impl FnOnce(&mut DisplayList),
-) {
-    let mut list = DisplayList::new();
-    paint(&mut list);
-    scenery_render::vello::encode(&list, scene);
 }
 
 impl PathGeometry {
+    /// Paints this path alone into `scene`.
     pub(super) fn render(
         &mut self,
         path: &Path,
         scene: &mut vello::Scene,
         screen: Affine,
     ) {
-        encode_one(scene, |list| self.paint(path, list, screen));
+        self.paint(path, &mut Recorder::new(scene), screen);
     }
 }
 
 impl super::text_cache::TextLayout {
+    /// Paints this text alone into `scene`.
     pub(super) fn render(
         &mut self,
         text: &Text,
@@ -88,9 +64,13 @@ impl super::text_cache::TextLayout {
         fonts: &mut Option<motiongfx_text::FontSystem>,
         selections: &[TextSelection],
     ) {
-        encode_one(scene, |list| {
-            self.paint(text, list, screen, fonts, selections)
-        });
+        self.paint(
+            text,
+            &mut Recorder::new(scene),
+            screen,
+            fonts,
+            selections,
+        );
     }
 }
 
@@ -111,14 +91,12 @@ impl RenderCircle for Circle {
         parent_transform: Affine,
         inherited_opacity: f32,
     ) {
-        encode_one(scene, |list| {
-            super::circle(
-                list,
-                self,
-                parent_transform,
-                inherited_opacity,
-            )
-        });
+        super::circle(
+            &mut Recorder::new(scene),
+            self,
+            parent_transform,
+            inherited_opacity,
+        );
     }
 }
 

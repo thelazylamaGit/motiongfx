@@ -1,5 +1,4 @@
-//! [`Painter`]: walks a sampled [`Canvas`] into a
-//! [`scenery_render::DisplayList`].
+//! [`Painter`]: sends a sampled [`Canvas`] to a [`scenery_render::Sink`].
 
 mod outline;
 mod path_cache;
@@ -9,9 +8,7 @@ mod text_cache;
 mod triangle_cache;
 
 use kurbo::{Affine, Point};
-use scenery_render::{
-    CircleItem, DisplayList, Paint, RectItem, SegmentItem,
-};
+use scenery_render::{Paint, Sink, StrokePaint};
 
 use crate::{
     Canvas, Chevron, Circle, DrawObject, EndpointTip, Geometry, Line,
@@ -22,28 +19,61 @@ use path_cache::PathGeometry;
 use text_cache::TextLayout;
 use triangle_cache::CachedTriangle;
 
-/// Describes sampled 2D scenes as display lists. Keep one per view and
-/// reuse it: it caches visible path ranges, text layout and rounded
-/// triangles between frames, rebuilding an entry only when its object
-/// changes.
+/// How a scene's canvas maps onto the pixels it is drawn into: the canvas
+/// (the scene's coordinate space, centred on the origin) is scaled to fit
+/// the viewport, then by the scale factor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    /// The drawing area, in logical pixels.
+    pub viewport: Size,
+    /// The part of the scene to fit into it.
+    pub canvas: Size,
+    /// Physical pixels per logical pixel.
+    pub scale_factor: f64,
+}
+
+impl View {
+    /// From canvas coordinates (y up) to the target's pixels (y down), for
+    /// a canvas looked at through `camera`.
+    fn screen(&self, camera: Affine) -> Affine {
+        let fit = (self.viewport.width / self.canvas.width)
+            .min(self.viewport.height / self.canvas.height);
+        Affine::scale(self.scale_factor)
+            * Affine::translate((
+                self.viewport.width / 2.0,
+                self.viewport.height / 2.0,
+            ))
+            * Affine::scale(fit)
+            * camera
+    }
+}
+
+/// Paints sampled 2D scenes into any [`Sink`]. Keep one per view and reuse
+/// it: it caches visible path ranges, text layout and rounded triangles
+/// between frames, rebuilding an entry only when its object changes.
 ///
 /// # Examples
 ///
 /// ```
 /// use motiongfx::prelude::s;
 /// use motiongfx_2d::prelude::*;
-/// use motiongfx_2d::Painter;
-/// use scenery_render::DisplayList;
+/// use motiongfx_2d::{Painter, View};
+/// use scenery_render::vello::Recorder;
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(12.0));
 /// let mut animation = scene.compile([dot.position_x().to(100.0)]);
-/// let mut painter = Painter::default();
-/// let mut list = DisplayList::new();
 /// let size = Size::new(800.0, 600.0);
+/// let view = View {
+///     viewport: size,
+///     canvas: size,
+///     scale_factor: 1.0,
+/// };
+/// let mut painter = Painter::default();
+/// let mut frame = vello::Scene::new();
 /// animation.sample(s(1));
-/// painter.paint(&animation, &mut list, size, size, 1.0);
-/// assert_eq!(list.items().count(), 1);
+/// painter.paint(&animation, view, &mut Recorder::new(&mut frame));
+/// assert_eq!(frame.encoding().n_paths, 1);
 /// ```
 #[derive(Default)]
 pub struct Painter {
@@ -53,6 +83,19 @@ pub struct Painter {
     pub(crate) triangle_geometry: Vec<CachedTriangle>,
 }
 
+impl std::fmt::Debug for Painter {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct("Painter")
+            .field("paths", &self.path_geometry.len())
+            .field("texts", &self.text_layouts.len())
+            .field("triangles", &self.triangle_geometry.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Painter {
     /// The fonts text is shaped with (Fira Sans is built in). Register your
     /// own fonts here before painting text that uses them.
@@ -60,53 +103,91 @@ impl Painter {
         self.text_fonts.get_or_insert_with(Default::default)
     }
 
-    /// Replaces `list`'s contents with `animation` as last sampled. The
-    /// `canvas` (the scene's coordinate space, centred on the origin) is
-    /// scaled to fit `viewport` (logical pixels), then multiplied by `dpi`.
+    /// Sends `animation`, as last sampled, to `sink` in paint order, after
+    /// whatever `sink` already holds.
     pub fn paint<M: Model2d>(
         &mut self,
         animation: &motiongfx_authoring::CompiledScene<M>,
-        list: &mut DisplayList,
-        viewport: Size,
-        canvas: Size,
-        dpi: f64,
+        view: View,
+        sink: &mut impl Sink,
     ) {
-        self.paint_canvas(
-            animation.model().canvas(),
-            list,
-            viewport,
-            canvas,
-            dpi,
-        );
+        self.paint_canvas(animation.model().canvas(), view, sink);
     }
 
     /// Like [`paint`](Self::paint), from the 2D objects directly.
     pub fn paint_canvas(
         &mut self,
         graphics: &Canvas,
-        list: &mut DisplayList,
-        viewport: Size,
-        canvas: Size,
-        dpi: f64,
+        view: View,
+        sink: &mut impl Sink,
     ) {
-        list.clear();
-        let fit = (viewport.width / canvas.width)
-            .min(viewport.height / canvas.height);
-        let screen = Affine::scale(dpi)
-            * Affine::translate((
-                viewport.width / 2.0,
-                viewport.height / 2.0,
-            ))
-            * Affine::scale(fit)
-            * graphics.camera_transform();
+        let screen = view.screen(graphics.camera_transform());
+        self.sync_caches(graphics);
+        for object in graphics.draw_order() {
+            match *object {
+                DrawObject::Line(id) => line(
+                    sink,
+                    &graphics.lines()[id.index()],
+                    screen,
+                    graphics,
+                    &self.triangle_geometry,
+                ),
+                DrawObject::Triangle(id) => triangle(
+                    sink,
+                    &graphics.triangles()[id.index()],
+                    screen,
+                    1.0,
+                    self.triangle_geometry[id.index()].geometry,
+                ),
+                DrawObject::Chevron(id) => {
+                    let object = &graphics.chevrons()[id.index()];
+                    chevron(
+                        sink,
+                        object,
+                        screen,
+                        1.0,
+                        object.geometry(),
+                    );
+                }
+                DrawObject::Circle(id) => {
+                    let object = &graphics.circles()[id.index()];
+                    let parent =
+                        graphics.circle_parent_transform(object);
+                    circle(sink, object, screen * parent, 1.0);
+                }
+                DrawObject::Rectangle(id) => {
+                    rectangle(
+                        sink,
+                        &graphics.rectangles()[id.index()],
+                        screen,
+                    );
+                }
+                DrawObject::Path(id) => self.path_geometry
+                    [id.index()]
+                .paint(&graphics.paths()[id.index()], sink, screen),
+                DrawObject::Text(id) => {
+                    let text = &graphics.texts()[id.index()];
+                    self.text_layouts[id.index()].paint(
+                        text,
+                        sink,
+                        screen * graphics.text_parent_transform(text),
+                        &mut self.text_fonts,
+                        graphics.text_selections(),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Gives every path, text and triangle a cache entry, dropping entries
+    /// for objects that no longer exist, and refreshes triangle outlines.
+    fn sync_caches(&mut self, graphics: &Canvas) {
         self.path_geometry.truncate(graphics.paths().len());
         for path in &graphics.paths()[self.path_geometry.len()..] {
             self.path_geometry.push(PathGeometry::new(path));
         }
-        self.text_layouts.truncate(graphics.texts().len());
-        for _ in &graphics.texts()[self.text_layouts.len()..] {
-            self.text_layouts.push(TextLayout::default());
-        }
+        self.text_layouts
+            .resize_with(graphics.texts().len(), TextLayout::default);
         self.triangle_geometry.truncate(graphics.triangles().len());
         for triangle in
             &graphics.triangles()[self.triangle_geometry.len()..]
@@ -121,82 +202,21 @@ impl Painter {
         {
             cache.update(triangle);
         }
-        for object in graphics.draw_order() {
-            match *object {
-                DrawObject::Line(id) => line(
-                    list,
-                    &graphics.lines()[id.index()],
-                    screen,
-                    graphics,
-                    &self.triangle_geometry,
-                ),
-                DrawObject::Triangle(id) => triangle(
-                    list,
-                    &graphics.triangles()[id.index()],
-                    screen,
-                    1.0,
-                    self.triangle_geometry[id.index()].geometry,
-                ),
-                DrawObject::Chevron(id) => {
-                    let chevron_object =
-                        &graphics.chevrons()[id.index()];
-                    chevron(
-                        list,
-                        chevron_object,
-                        screen,
-                        1.0,
-                        chevron_object.geometry(),
-                    );
-                }
-                DrawObject::Circle(id) => {
-                    let circle_object =
-                        &graphics.circles()[id.index()];
-                    circle(
-                        list,
-                        circle_object,
-                        screen
-                            * graphics.circle_parent_transform(
-                                circle_object,
-                            ),
-                        1.0,
-                    );
-                }
-                DrawObject::Rectangle(id) => rectangle(
-                    list,
-                    &graphics.rectangles()[id.index()],
-                    screen,
-                ),
-                DrawObject::Path(id) => self.path_geometry
-                    [id.index()]
-                .paint(&graphics.paths()[id.index()], list, screen),
-                DrawObject::Text(id) => {
-                    let text = &graphics.texts()[id.index()];
-                    self.text_layouts[id.index()].paint(
-                        text,
-                        list,
-                        screen * graphics.text_parent_transform(text),
-                        &mut self.text_fonts,
-                        graphics.text_selections(),
-                    );
-                }
-            }
-        }
     }
 }
 
-/// `object`'s outline as a stroke in `list`, if it would show.
-fn stroke(
-    list: &mut DisplayList,
-    object: &impl Outline,
-    opacity: f32,
-) -> Option<scenery_render::StrokeId> {
-    object
-        .outline(opacity)
-        .map(|(style, color)| list.stroke(style, color))
+/// Borrows an object's outline, if it has one, as a stroke paint.
+fn stroke_paint(
+    outline: &Option<(kurbo::Stroke, crate::Color)>,
+) -> Option<StrokePaint<'_>> {
+    outline.as_ref().map(|(style, color)| StrokePaint {
+        style,
+        color: *color,
+    })
 }
 
 fn rectangle(
-    list: &mut DisplayList,
+    sink: &mut impl Sink,
     rectangle: &Rectangle,
     screen: Affine,
 ) {
@@ -205,20 +225,22 @@ fn rectangle(
         return;
     }
     let fill = rectangle.fill;
-    let paint = Paint {
-        fill: Some(fill.with_alpha(fill.components[3] * opacity)),
-        stroke: stroke(list, rectangle, opacity),
-    };
-    list.rect(RectItem {
-        transform: screen * rectangle.transform(),
-        rect: rectangle.local_rect(),
-        radius: rectangle.radius * rectangle.transform.scale.abs(),
-        paint,
-    });
+    let outline = rectangle.outline(opacity);
+    let shape = rectangle.local_rect().to_rounded_rect(
+        rectangle.radius * rectangle.transform.scale.abs(),
+    );
+    sink.rect(
+        screen * rectangle.transform(),
+        shape,
+        Paint {
+            fill: Some(fill.with_alpha(fill.components[3] * opacity)),
+            stroke: stroke_paint(&outline),
+        },
+    );
 }
 
 fn circle(
-    list: &mut DisplayList,
+    sink: &mut impl Sink,
     circle: &Circle,
     parent_transform: Affine,
     inherited_opacity: f32,
@@ -232,25 +254,23 @@ fn circle(
     {
         return;
     }
-    let fill = (circle.fill.components[3] > 0.0).then(|| {
-        circle.fill.with_alpha(circle.fill.components[3] * opacity)
-    });
+    let outline = circle.outline(opacity);
     let paint = Paint {
-        fill,
-        stroke: stroke(list, circle, opacity),
+        fill: (circle.fill.components[3] > 0.0).then(|| {
+            circle
+                .fill
+                .with_alpha(circle.fill.components[3] * opacity)
+        }),
+        stroke: stroke_paint(&outline),
     };
-    if paint == Paint::default() {
-        return;
+    if !paint.is_empty() {
+        let shape = kurbo::Circle::new(Point::ZERO, circle.radius);
+        sink.circle(transform, shape, paint);
     }
-    list.circle(CircleItem {
-        transform,
-        radius: circle.radius,
-        paint,
-    });
 }
 
 fn line(
-    list: &mut DisplayList,
+    sink: &mut impl Sink,
     line: &Line,
     screen: Affine,
     graphics: &Canvas,
@@ -266,14 +286,16 @@ fn line(
         return;
     };
     if let Some((start, end)) = layout.shaft
-        && let Some(stroke) = stroke(list, line, opacity)
+        && let Some((style, color)) = line.outline(opacity)
     {
-        list.segment(SegmentItem {
-            transform: screen,
-            from: Point::new(start.x, -start.y),
-            to: Point::new(end.x, -end.y),
-            stroke,
-        });
+        sink.segment(
+            screen,
+            kurbo::Line::new((start.x, -start.y), (end.x, -end.y)),
+            StrokePaint {
+                style: &style,
+                color,
+            },
+        );
     }
     for placement in layout.tips.into_iter().flatten() {
         let frame = screen
@@ -284,27 +306,29 @@ fn line(
             * Affine::rotate(-placement.rotation)
             * Affine::scale(placement.scale);
         match placement.tip {
-            EndpointTip::Circle(id) => circle(
-                list,
-                &graphics.circles()[id.index()],
-                frame,
-                opacity,
-            ),
+            EndpointTip::Circle(id) => {
+                circle(
+                    sink,
+                    &graphics.circles()[id.index()],
+                    frame,
+                    opacity,
+                );
+            }
             EndpointTip::Triangle(id) => triangle(
-                list,
+                sink,
                 &graphics.triangles()[id.index()],
                 frame,
                 opacity,
                 triangle_geometry[id.index()].geometry,
             ),
             EndpointTip::Chevron(id) => {
-                let chevron_object = &graphics.chevrons()[id.index()];
+                let object = &graphics.chevrons()[id.index()];
                 chevron(
-                    list,
-                    chevron_object,
+                    sink,
+                    object,
                     frame,
                     opacity,
-                    chevron_object.geometry(),
+                    object.geometry(),
                 );
             }
         }
@@ -325,7 +349,7 @@ fn wedge_frame(
 }
 
 fn triangle(
-    list: &mut DisplayList,
+    sink: &mut impl Sink,
     triangle: &Triangle,
     parent_transform: Affine,
     inherited_opacity: f32,
@@ -339,22 +363,22 @@ fn triangle(
     ) else {
         return;
     };
-    let fill = (triangle.fill.components[3] > 0.0).then(|| {
-        triangle
-            .fill
-            .with_alpha(triangle.fill.components[3] * opacity)
-    });
+    let outline = triangle.outline(opacity);
     let paint = Paint {
-        fill,
-        stroke: stroke(list, triangle, opacity),
+        fill: (triangle.fill.components[3] > 0.0).then(|| {
+            triangle
+                .fill
+                .with_alpha(triangle.fill.components[3] * opacity)
+        }),
+        stroke: stroke_paint(&outline),
     };
-    if paint != Paint::default() {
-        list.outline(transform, geometry.canvas().elements(), paint);
+    if !paint.is_empty() {
+        sink.outline(transform, geometry.canvas().elements(), paint);
     }
 }
 
 fn chevron(
-    list: &mut DisplayList,
+    sink: &mut impl Sink,
     chevron: &Chevron,
     parent_transform: Affine,
     inherited_opacity: f32,
@@ -368,13 +392,16 @@ fn chevron(
     ) else {
         return;
     };
-    if let Some(stroke) = stroke(list, chevron, opacity) {
-        list.outline(
+    if let Some((style, color)) = chevron.outline(opacity) {
+        sink.outline(
             transform,
             geometry.canvas().elements(),
             Paint {
                 fill: None,
-                stroke: Some(stroke),
+                stroke: Some(StrokePaint {
+                    style: &style,
+                    color,
+                }),
             },
         );
     }

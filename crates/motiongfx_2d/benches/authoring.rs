@@ -25,11 +25,12 @@ use criterion::{
 };
 use motiongfx::prelude::{ease, ms};
 use motiongfx_2d::Painter;
+use motiongfx_2d::View;
 use motiongfx_2d::{
     Circle, Color, CompiledScene, Handle, Scene, Signal, Size,
     Spring, all, flow, signal, wait,
 };
-use scenery_render::DisplayList;
+use scenery_render::vello::Recorder;
 
 const SIZES: [usize; 2] = [1_000, 10_000];
 /// Samples per sweep; throughput is reported per frame.
@@ -175,7 +176,11 @@ fn bench_encode(c: &mut Criterion) {
         let mut animation = animate(objects(count));
         animation.sample(animation.duration() / 2);
         let mut painter = Painter::default();
-        let mut list = DisplayList::new();
+        let view = View {
+            viewport: size,
+            canvas: size,
+            scale_factor: 1.0,
+        };
         let mut scene = vello::Scene::new();
         group.bench_function(
             BenchmarkId::new("encode", count),
@@ -183,9 +188,10 @@ fn bench_encode(c: &mut Criterion) {
                 b.iter(|| {
                     scene.reset();
                     painter.paint(
-                        &animation, &mut list, size, size, 1.0,
+                        &animation,
+                        view,
+                        &mut Recorder::new(&mut scene),
                     );
-                    scenery_render::vello::encode(&list, &mut scene);
                     black_box(&scene);
                 })
             },

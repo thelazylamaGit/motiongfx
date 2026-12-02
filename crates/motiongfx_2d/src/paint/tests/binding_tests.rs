@@ -242,8 +242,9 @@ fn sine_geometry_and_bound_endpoints_agree_when_scrubbing() {
             animation.get(line).start,
             animation.get(dot).transform.position
         );
-        let visible =
-            &renderer.path_geometry[curve.id().index()].visible;
+        let visible = &renderer.painter.path_geometry
+            [curve.id().index()]
+        .visible;
         if time == 0 {
             assert!(visible.is_empty());
         } else {

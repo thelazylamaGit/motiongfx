@@ -305,8 +305,8 @@ separately in `examples/support/lissajous_tests.rs`.
 Authored examples import their shapes, styles, signals and 2D scene alias from
 `motiongfx_2d`. The shared lifecycle lives in `motiongfx_authoring`.
 `vello_winit_motiongfx::Window` samples that animation, paints it into a
-`scenery_render::DisplayList` with a `motiongfx_2d::Painter` and records that
-as Vello commands. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their
+Vello scene with a `motiongfx_2d::Painter` through
+`scenery_render::vello::Recorder`. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their
 custom Vello drawing. See [architecture](../../docs/architecture.md).
 
 ## Analytical spring comparison

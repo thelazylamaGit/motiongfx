@@ -19,9 +19,9 @@ is the reference for working usage.
   `motiongfx_authoring` owns shared scene/sampling; `motiongfx_2d` owns portable
   objects/geometry/styles; `motiongfx_text` owns font shaping/layout; `motiongfx_audio` owns sound
   events, voices and audio output;
-  `scenery_render` owns the display list and its renderers (no MotionGfx
-  dependency); `motiongfx_2d`'s `Painter` walks a sampled canvas into a
-  display list; `vello_winit_motiongfx` owns the native preview host. See [the implemented separation](docs/backend-separation.md).
+  `scenery_render` owns the paint sink, the display list and the backends
+  (no MotionGfx dependency); `motiongfx_2d`'s `Painter` paints a sampled
+  canvas into any sink; `vello_winit_motiongfx` owns the native preview host. See [the implemented separation](docs/backend-separation.md).
 - Prefer explicit object creation and understandable animated properties.
   Short examples must still describe their objects, math, and animation; hiding
   a whole demonstration behind an example-specific binding is not an API gain.

@@ -8,7 +8,8 @@
 use motiongfx_2d::CompiledScene;
 use motiongfx_2d::Painter;
 use motiongfx_2d::Size;
-use scenery_render::DisplayList;
+use motiongfx_2d::View;
+use scenery_render::vello::Recorder;
 use std::time::Duration;
 
 #[path = "fingerprint.rs"]
@@ -18,7 +19,11 @@ pub fn check(mut animation: CompiledScene) {
     let end = animation.duration();
     let size = Size::new(1280.0, 720.0);
     let mut painter = Painter::default();
-    let mut list = DisplayList::new();
+    let view = View {
+        viewport: size,
+        canvas: size,
+        scale_factor: 1.0,
+    };
     let mut scene = vello::Scene::new();
     let Some(dir) = std::env::var_os("MGFX_FINGERPRINTS") else {
         for time in
@@ -26,8 +31,11 @@ pub fn check(mut animation: CompiledScene) {
         {
             animation.sample(time);
             scene.reset();
-            painter.paint(&animation, &mut list, size, size, 1.0);
-            scenery_render::vello::encode(&list, &mut scene);
+            painter.paint(
+                &animation,
+                view,
+                &mut Recorder::new(&mut scene),
+            );
         }
         return;
     };
@@ -39,8 +47,11 @@ pub fn check(mut animation: CompiledScene) {
     for time in forwards.chain(jumps) {
         animation.sample(time);
         scene.reset();
-        painter.paint(&animation, &mut list, size, size, 1.0);
-        scenery_render::vello::encode(&list, &mut scene);
+        painter.paint(
+            &animation,
+            view,
+            &mut Recorder::new(&mut scene),
+        );
         lines += &format!(
             "{} {:016x}\n",
             time.as_nanos(),

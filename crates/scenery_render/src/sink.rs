@@ -1,0 +1,118 @@
+//! [`Sink`]: what a frame is painted into, and the paint it takes.
+
+use std::sync::Arc;
+
+use kurbo::{
+    Affine, BezPath, Circle, Line, PathEl, RoundedRect, Stroke,
+};
+use peniko::{Color, FontData};
+
+/// Receives a frame's items in paint order. Each backend implements it in
+/// its own form: [`DisplayList`](crate::DisplayList) records the frame,
+/// [`vello::Recorder`](crate::vello::Recorder) writes straight into a
+/// `vello::Scene`.
+///
+/// Shapes arrive as the kurbo types they are, so a backend can draw each
+/// kind its own way. Painters are generic over the sink, so calls are
+/// statically dispatched; the trait is not meant for `dyn Sink`.
+pub trait Sink {
+    /// A rectangle, possibly with rounded corners.
+    fn rect(
+        &mut self,
+        transform: Affine,
+        shape: RoundedRect,
+        paint: Paint<'_>,
+    );
+
+    /// A circle.
+    fn circle(
+        &mut self,
+        transform: Affine,
+        shape: Circle,
+        paint: Paint<'_>,
+    );
+
+    /// A straight stroked segment, such as a line's shaft.
+    fn segment(
+        &mut self,
+        transform: Affine,
+        shape: Line,
+        stroke: StrokePaint<'_>,
+    );
+
+    /// A short outline, such as a triangle, given by its path elements.
+    fn outline(
+        &mut self,
+        transform: Affine,
+        elements: &[PathEl],
+        paint: Paint<'_>,
+    );
+
+    /// A path whose geometry is shared rather than copied each frame.
+    fn path(
+        &mut self,
+        transform: Affine,
+        geometry: &Arc<BezPath>,
+        paint: Paint<'_>,
+    );
+
+    /// A run of glyphs in one font, size and colour.
+    fn glyphs(
+        &mut self,
+        run: GlyphRun<'_>,
+        glyphs: impl IntoIterator<Item = Glyph>,
+    );
+}
+
+/// How a shape is painted: its interior, its outline, or both. The fill is
+/// drawn first.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Paint<'a> {
+    /// The interior's colour, if filled.
+    pub fill: Option<Color>,
+    /// The outline, if stroked.
+    pub stroke: Option<StrokePaint<'a>>,
+}
+
+impl Paint<'_> {
+    /// Whether this paints nothing.
+    pub fn is_empty(&self) -> bool {
+        self.fill.is_none() && self.stroke.is_none()
+    }
+}
+
+/// An outline's style and colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StrokePaint<'a> {
+    /// Width, joins, caps and dashes.
+    pub style: &'a Stroke,
+    /// The colour, opacity included.
+    pub color: Color,
+}
+
+/// One positioned glyph of a run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glyph {
+    /// The glyph's ID in its font.
+    pub id: u32,
+    /// Its horizontal position, in the run's space.
+    pub x: f32,
+    /// Its vertical position, in the run's space.
+    pub y: f32,
+}
+
+/// The settings shared by a run of glyphs.
+#[derive(Debug, Clone, Copy)]
+pub struct GlyphRun<'a> {
+    /// From the run's space to the target's pixels.
+    pub transform: Affine,
+    /// The font the glyphs are from.
+    pub font: &'a FontData,
+    /// The font size, in pixels per em of the run's space.
+    pub font_size: f32,
+    /// The font's variation coordinates, normalised (empty for a font
+    /// without variations).
+    pub normalized_coords: &'a [i16],
+    /// The glyphs' colour.
+    pub brush: Color,
+}

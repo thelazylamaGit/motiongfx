@@ -201,14 +201,16 @@ fn source_driven_quadratic_matches_math_and_preserves_render_caches()
         rendered.reset();
         renderer.render(&animation, &mut rendered, size, size, 1.0);
         let source = animation.get(curve).geometry.clone();
-        let rebuilds =
-            renderer.path_geometry[curve.id().index()].rebuilds;
+        let rebuilds = renderer.painter.path_geometry
+            [curve.id().index()]
+        .rebuilds;
         animation.sample(ms(time));
         rendered.reset();
         renderer.render(&animation, &mut rendered, size, size, 1.0);
         assert!(Arc::ptr_eq(&source, &animation.get(curve).geometry));
         assert_eq!(
-            renderer.path_geometry[curve.id().index()].rebuilds,
+            renderer.painter.path_geometry[curve.id().index()]
+                .rebuilds,
             rebuilds
         );
     }

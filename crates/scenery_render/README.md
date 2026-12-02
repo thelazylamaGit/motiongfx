@@ -1,39 +1,44 @@
 # Scenery Render
 
-What a 2D frame draws, as a value, and the renderers that draw it. It has no
-dependency on MotionGfx: anything that can describe a frame can fill a
-`DisplayList`. See [the design](../../docs/render.md).
+What a 2D frame draws, and the backends that draw it. It has no dependency
+on MotionGfx: anything that can describe a frame can paint one. See
+[the design](../../docs/render.md).
 
-A `DisplayList` holds one vector per primitive kind (rounded rectangles,
-circles, segments, short outlines, paths, glyph runs), plus side tables for
-data whose size varies: stroke styles, outline path elements, shared path
-geometry, glyphs and variable-font coordinates. Items are read back in paint
-order with `items()`. Clear and refill the list each frame; it keeps its
-allocations. Geometry and transforms stay kurbo `f64` values, so a backend
-passes on exactly what it was given.
+A painter sends a frame's items to a `Sink`, one call per item in paint
+order: rectangles (possibly rounded), circles, segments, short outlines,
+shared paths and glyph runs. Shapes arrive as kurbo's own types and
+paint as a fill colour plus an optional borrowed stroke, so each backend
+gets exactly what the painter knows and copies only what it must.
+
+- `vello::Recorder` (feature `vello`) records each item straight into a
+  `vello::Scene`, after whatever the scene already holds, so a host can add
+  its own content (controls, overlays) around it.
+- `DisplayList` records a whole frame, one vector per primitive kind plus
+  side tables, for backends that need all of it before drawing. `replay`
+  sends it to any sink. Clear and refill it each frame; it keeps its
+  allocations.
 
 ```rust
-use kurbo::{Affine, Rect};
+use kurbo::{Affine, Rect, Stroke};
 use peniko::Color;
-use scenery_render::{DisplayList, Paint, RectItem};
+use scenery_render::{DisplayList, Paint, Sink, StrokePaint};
 
+let outline = Stroke::new(2.0);
 let mut list = DisplayList::new();
-let outline = list.stroke(kurbo::Stroke::new(2.0), Color::WHITE);
-list.rect(RectItem {
-    transform: Affine::IDENTITY,
-    rect: Rect::new(0.0, 0.0, 40.0, 20.0),
-    radius: 4.0,
-    paint: Paint {
+list.rect(
+    Affine::IDENTITY,
+    Rect::new(0.0, 0.0, 40.0, 20.0).to_rounded_rect(4.0),
+    Paint {
         fill: Some(Color::BLACK),
-        stroke: Some(outline),
+        stroke: Some(StrokePaint {
+            style: &outline,
+            color: Color::WHITE,
+        }),
     },
-});
+);
+assert_eq!(list.len(), 1);
 ```
 
-With the `vello` feature, `scenery_render::vello::encode(&list, &mut scene)`
-records a list into a `vello::Scene`, after whatever the scene already holds,
-so a host can add its own content (controls, overlays) around it. The host
-still submits the scene through Vello's GPU renderer; the GPU side moves here
-with the instanced pipelines.
-
-MotionGfx scenes are painted into a list by `motiongfx_2d::Painter`.
+Painters are generic over the sink, so calls are statically dispatched;
+the trait isn't meant for `dyn Sink`. MotionGfx scenes are painted by
+`motiongfx_2d::Painter`. An instanced wgpu backend is in progress.

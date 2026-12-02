@@ -6,7 +6,7 @@ use std::ops::Range;
 use kurbo::Affine;
 use motiongfx_text::{FontSystem, LayoutCache, LayoutStyle};
 use peniko::Color;
-use scenery_render::{DisplayList, Glyph, GlyphRun};
+use scenery_render::{Glyph, GlyphRun, Sink};
 
 use crate::{Text, TextAlign, TextSelection};
 
@@ -51,7 +51,7 @@ impl TextLayout {
     pub(crate) fn paint(
         &mut self,
         text: &Text,
-        list: &mut DisplayList,
+        sink: &mut impl Sink,
         screen: Affine,
         fonts: &mut Option<FontSystem>,
         selections: &[TextSelection],
@@ -155,7 +155,7 @@ impl TextLayout {
                     end += 1;
                 }
                 if color.components[3] > 0.0 {
-                    list.glyphs(
+                    sink.glyphs(
                         GlyphRun {
                             transform,
                             font: &run.font,

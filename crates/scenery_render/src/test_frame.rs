@@ -1,0 +1,106 @@
+//! A frame with one of every kind of item, for backend tests.
+
+use std::sync::Arc;
+
+use kurbo::{
+    Affine, BezPath, Circle, Line, PathEl, Point, Rect, RoundedRect,
+    Stroke,
+};
+use peniko::{Color, FontData};
+
+use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+
+/// Whether [`frame`] paints a glyph run.
+#[derive(Debug, Clone, Copy)]
+pub enum Glyphs {
+    With,
+    #[cfg_attr(
+        not(feature = "vello"),
+        expect(
+            dead_code,
+            reason = "only the Vello tests leave glyphs out"
+        )
+    )]
+    Without,
+}
+
+/// Paints one of every kind of item, with fills, plain and dashed strokes,
+/// rotation and scale.
+pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
+    let outline = Stroke::new(2.0);
+    let dashed = Stroke::new(1.5).with_dashes(0.5, [4.0, 2.0]);
+    let both = Paint {
+        fill: Some(Color::from_rgb8(255, 134, 47)),
+        stroke: Some(StrokePaint {
+            style: &outline,
+            color: Color::WHITE,
+        }),
+    };
+    let spin = Affine::translate((40.0, 30.0)) * Affine::rotate(0.4);
+    sink.rect(
+        spin,
+        Rect::new(-10.0, -5.0, 10.0, 5.0).to_rounded_rect(2.0),
+        both,
+    );
+    sink.rect(
+        Affine::IDENTITY,
+        RoundedRect::from_rect(Rect::new(0.0, 0.0, 8.0, 8.0), 0.0),
+        Paint {
+            fill: Some(Color::BLACK),
+            stroke: None,
+        },
+    );
+    sink.circle(spin, Circle::new(Point::ZERO, 7.5), both);
+    sink.segment(
+        Affine::IDENTITY,
+        Line::new((0.0, 0.0), (30.0, 12.0)),
+        StrokePaint {
+            style: &dashed,
+            color: Color::BLACK,
+        },
+    );
+    sink.outline(
+        spin,
+        &[
+            PathEl::MoveTo((0.0, 0.0).into()),
+            PathEl::LineTo((6.0, 3.0).into()),
+            PathEl::LineTo((0.0, 6.0).into()),
+            PathEl::ClosePath,
+        ],
+        both,
+    );
+    let mut curve = BezPath::new();
+    curve.move_to((0.0, 0.0));
+    curve.quad_to((10.0, 20.0), (20.0, 0.0));
+    sink.path(
+        Affine::scale(1.5),
+        &Arc::new(curve),
+        Paint {
+            fill: None,
+            stroke: both.stroke,
+        },
+    );
+    if let Glyphs::With = glyphs {
+        sink.glyphs(
+            GlyphRun {
+                transform: spin,
+                font,
+                font_size: 18.0,
+                normalized_coords: &[3, -7],
+                brush: Color::WHITE,
+            },
+            [
+                Glyph {
+                    id: 5,
+                    x: 0.0,
+                    y: 0.0,
+                },
+                Glyph {
+                    id: 9,
+                    x: 11.5,
+                    y: 0.0,
+                },
+            ],
+        );
+    }
+}

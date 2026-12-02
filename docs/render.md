@@ -1,23 +1,21 @@
 # scenery_render: design
 
-Status: phase 7a done (2026-12-02); 7b next. Phase 7 of
+Status: phase 7a done (2026-12-02); 7b step 1 (the sink) done
+(2026-12-03), step 2 next. Phase 7 of
 [scenery-plan.md](scenery-plan.md).
 
-`scenery_render` turns a **display list**, a plain value describing what a
-frame draws, into pixels. It replaces `vello_motiongfx` and has no
-dependency on MotionGfx, so anything that can describe a frame can use it.
+`scenery_render` describes what a 2D frame draws and draws it. It replaced
+`vello_motiongfx` and has no dependency on MotionGfx, so anything that can
+describe a frame can use it.
 
 ## Two steps
 
-- **7a, Vello only.** The display list, a Vello backend that encodes it
-  into a `vello::Scene`, and the walk from `motiongfx_2d`'s `Canvas` into a
-  display list. Hosts, the editor and the examples move to it, and
-  `vello_motiongfx` is removed. The frames must be **identical** to
-  today's: the same encoding, byte for byte.
-- **7b, instanced pipelines beside Vello.** Our own wgpu pipelines for
-  rectangles, circles and capped lines, with Vello for everything else and
-  a Vello-only mode kept as reference, fallback and benchmark baseline.
-  `scenery_render` takes over the GPU side from the hosts here.
+- **7a, Vello only.** The display list, a Vello backend, and the walk from
+  `motiongfx_2d`'s `Canvas`. Hosts, the editor and the examples moved to
+  it and `vello_motiongfx` was removed, with byte-identical frames.
+- **7b, our wgpu backend.** First the sink (step 1), so each backend gets
+  the frame in its own form; then instanced pipelines for simple shapes,
+  with Vello for the rest (see "7b plan").
 
 Splitting them keeps the risk-free move checkable exactly; any difference
 in 7b can only come from the new pipelines.
@@ -26,48 +24,53 @@ in 7b can only come from the new pipelines.
 
 | Crate | Owns |
 | --- | --- |
-| `scenery_render` | `DisplayList` and its primitives (kurbo and peniko types only); the `vello` feature adds the Vello backend |
-| `motiongfx_2d` | `Painter`: walks a `Canvas` into a display list, with the caches that walk needs (visible path ranges, triangle outlines, shaped text) and the font system |
-| hosts (`vello_winit_motiongfx`, `zgui_editor`) | the GPU side in 7a, unchanged: they encode the display list into their `vello::Scene` next to their own content (playback controls, custom demos) |
+| `scenery_render` | `Sink` and its paint types, `DisplayList` (kurbo and peniko types only); the `vello` feature adds `vello::Recorder` |
+| `motiongfx_2d` | `Painter`: paints a `Canvas` into any sink, with the caches that needs (visible path ranges, triangle outlines, shaped text) and the font system; `View` |
+| hosts (`vello_winit_motiongfx`, `zgui_editor`) | the GPU side for now: they paint into their `vello::Scene` through a `Recorder`, next to their own content (playback controls, custom demos) |
 
-The display list has no dependency on Vello, so `motiongfx_2d` (portable
-objects and geometry) depends only on `scenery_render`'s data types, not
-on wgpu. The walk lives with the world, where `scenery_2d`'s will live
-after phase 9. The preview controls' pixel font (`lettering`) moves to
-the winit host, its only user.
+The sink and the display list don't depend on Vello, so `motiongfx_2d`
+(portable objects and geometry) depends only on `scenery_render`'s data
+types, not on wgpu. The walk lives with the world, where `scenery_2d`'s
+will live after phase 9. The preview controls' pixel font (`labels`)
+moved to the winit host, its only user.
 
-## The display list
+## The sink and the display list
 
-Taken from `zgui-scene`'s layout, which is built for the same job:
+A painter calls the sink once per item, in paint order. Each item comes
+as the kurbo shape it is, with a fill colour and an optional borrowed
+stroke:
+
+| Sink call | Geometry | Vello draws it as |
+| --- | --- | --- |
+| `rect` | `RoundedRect` | the same `RoundedRect` |
+| `circle` | `Circle` | the same `Circle` |
+| `segment` | `Line` (a line's shaft) | the same `Line` |
+| `outline` | path elements (triangles, chevrons) | the element slice |
+| `path` | shared `Arc<BezPath>` | the path |
+| `glyphs` | font, size, coordinates, glyphs | a glyph run |
+
+Vello flattens curved shapes and dashes with tolerances that depend on the
+shape's type, so the recorder passes each shape on as the type it arrived
+as; that is what keeps the encoding identical.
+
+The display list records a frame for backends that need all of it before
+drawing, following `zgui-scene`'s layout:
 
 - **One `Vec` per primitive kind**, not one `Vec` of an enum, each
   element a plain `Copy` struct. A run of one kind is a contiguous slice,
   which is what an instanced pipeline uploads.
 - **Variable-sized data in side tables addressed by index or range:**
   stroke styles (a dash pattern has variable length), outline path
-  elements, shared path geometry, glyphs and variable-font coordinates.
-- **Paint order** as a list of `(kind, index)` items. In 7b, ordering by a
-  bounds tree (an item gets one more than the highest order it overlaps,
-  so items at equal order never overlap and batch together) replaces it.
+  elements, shared path geometry, fonts, glyphs and variable-font
+  coordinates.
+- **Paint order** as a list of `(kind, index)` entries. In 7b, ordering by
+  overlap (an item gets one more than the highest order it overlaps, so
+  items at equal order never overlap and batch together) replaces it.
 - **Per-frame tables.** The list is cleared and refilled each frame;
   indexes are IDs. zgui's persistent interned tables exist for replaying
   retained recordings, which a redrawn canvas never does.
-
-Primitives in 7a, each with its transform, optional fill and optional
-stroke:
-
-| Primitive | Geometry | Drawn by Vello as |
-| --- | --- | --- |
-| `Rect` | rectangle and corner radius | `RoundedRect` |
-| `Circle` | radius | `Circle` |
-| `Segment` | two points (a line's shaft) | `Line` |
-| `Outline` | a range of the shared path elements (triangles, chevrons) | the element slice |
-| `Path` | shared `Arc<BezPath>` geometry (no copy per frame) | the path |
-| `Glyphs` | font, size, coordinates, a range of glyphs | a glyph run |
-
-Vello flattens curved shapes and dashes with tolerances that depend on the
-shape's type, so the backend passes the same kurbo shape types the old
-renderer did; that is what keeps the encoding identical.
+- **Reading it back** is `replay` into any sink, plus crate-private access
+  for the wgpu backend.
 
 **Precision.** The display list keeps kurbo's `f64` geometry and
 transforms. An `f32` list would round values the old renderer passed in
@@ -79,8 +82,8 @@ already.
 
 ## Borrowed from zgui (Apache-2.0, studied, not depended on)
 
-Now: the display list as a value (testable without a GPU), one vector per
-kind, side tables by index.
+Taken: the display list as a value (testable without a GPU), one vector
+per kind, side tables by index.
 
 7b: draw order from a bounds tree; Vello content rendered into a scratch
 texture and composited at its place in the order (Vello clears what it
@@ -89,8 +92,100 @@ gamma-encoded values everywhere, no `*Srgb` attachments, which would move
 blending into linear light); a persistent target copied to the surface;
 a frame result saying whether work was submitted.
 
-Not taken: damage and partial redraw, and persistent interned tables.
-Both serve a retained UI.
+Not taken yet: persistent interned tables, which serve replayed UI
+recordings, and damage with partial redraw. Damage isn't only a UI
+concern: explainer content often changes a small part of the frame, so
+redrawing only that region is a candidate to measure once instances can
+be uploaded by changed range.
+
+## 7b plan
+
+### Our own backend, not a framework
+
+imaging (forest-rs, which Linebender's Xilem now renders through) and
+AnyRender (Dioxus) put a command vocabulary in front of whole-frame
+backends (Vello, vello_cpu, Skia, tiny-skia). Neither has an instanced
+renderer, and both delegate a frame to one 2D renderer; their only
+interop is the reverse of ours (custom GPU content drawn as an image
+inside vector content). What they would give us is cheap to own: Vello
+recording exists already, and `vello_cpu` (kurbo 0.13, peniko 0.6, no
+wgpu) can be used directly. Adopting either would tie our vello/wgpu
+versions to theirs as well as zgui's, and imaging reduces circles to
+rounded rectangles and lines to paths, discarding what the painter knows.
+We take ideas instead: GPUI's instanced primitives and ordered batches,
+zgui's display list, ordering, scratch composition and colour rule,
+imaging's cross-backend conformance and snapshot tests, AnyRender's
+softbuffer presenter for a CPU preview if one is needed.
+
+### Shape
+
+```
+Painter ──paint──▶ impl Sink ─┬─ vello::Recorder → vello::Scene    Vello only, no copy
+                              ├─ DisplayList     → gpu::Renderer   instanced + Vello
+                              └─ cpu::Recorder   → vello_cpu       no GPU (later)
+```
+
+- `Sink` takes kurbo's shape types (`RoundedRect`, `Circle`, `Line`,
+  element slices, shared `Arc<BezPath>`) and borrowed paint, so each
+  backend gets exactly what the painter knows, the Vello recorder copies
+  nothing, and the display list's stroke table stays its own detail.
+  Static dispatch only: `Painter` is generic over the sink.
+- `DisplayList` records a frame for backends that need all of it before
+  drawing (ordering, batching). Reading it back is crate-private.
+- `gpu::Renderer` owns the frame and borrows a Vello renderer for what its
+  pipelines don't draw, so the editor can lend zgui's. Internally:
+  display list → plan (ordered batches; pure, tested without a GPU) →
+  upload → passes.
+
+### Steps
+
+1. **The sink.** `Sink`, `vello::Recorder`, `DisplayList` behind the
+   trait, `Painter` generic over it; hosts record straight into their
+   `vello::Scene`, which removes 7a's copy. Checked by the fingerprints,
+   a test that painting into a list and replaying it equals recording
+   directly, and an instruction-count A/B against the old renderer.
+   1b: a `vello_cpu` recorder, which also gives the capture harness
+   snapshots without a GPU.
+
+   Result: the fingerprints match the original renderer's (708 frames),
+   the replay tests pass, and the Vello path costs what the original did
+   (instruction counts, 2,000 mixed objects: -0.7% per warm frame, +0.3%
+   for the cold first frame), so 7a's 3% copy is gone. `Painter::paint`
+   takes a `View` (viewport, canvas and scale factor, which were loose
+   arguments, two of them the same type).
+2. **Instanced pipelines** for rectangles (one corner radius, fill and a
+   centred stroke with miter or round joins), circles (fill and ring) and
+   segments (butt, round and square caps). Each instance carries its full
+   affine transform (24 bytes; constant for a shape that doesn't move,
+   which in explainer content is most of them) and is antialiased with
+   `fwidth` of its own-space distance. Instance buffers are rewritten each
+   frame at first, to measure; uploading only changed ranges needs the
+   world's change versions and comes with `scenery_2d`. An item a pipeline
+   can't draw exactly (dashes, bevel joins, paths, text) goes to Vello,
+   decided per item.
+3. **Composition and order.** Runs of Vello content render into a scratch
+   texture and are composited at their index. Vello stores straight
+   (unpremultiplied) alpha, so the composite premultiplies. Items are
+   ordered by overlap (zgui's rule: one more than the highest order of
+   anything an item overlaps), so content that doesn't overlap shares a
+   run and labels between bars don't split the frame into many Vello
+   passes.
+4. **The editor**, lending zgui's Vello renderer (a small fork change: it
+   rasterises only into the surface texture today).
+5. **Measure and decide the default.** CPU instruction counts (WSL) for
+   painting plus preparing, against the old renderer's encoding; GPU frame
+   time with timestamp queries (Windows, since WSL has no real GPU) on 2k
+   and 10k shapes, sorting, and a scene alternating pipelines; image
+   comparison of every example across backends, with diff images. The
+   wgpu backend becomes the default if it wins and shows no visible
+   difference. It can't be pixel-identical (distance-based edge smoothing
+   against Vello's exact coverage); the Vello recorder stays byte-identical.
+
+Our shaders are small and our own: zgui's quad is a CSS box (per-edge
+borders, elliptical and superellipse corners, dashed borders, clip chains,
+paint tables in data textures, damage) for mostly axis-aligned UI, while we
+need a full transform per instance and Vello's stroke semantics. Adapted
+code is attributed.
 
 ## Later
 
@@ -125,5 +220,4 @@ Both serve a retained UI.
   stroke into the list and reading it back, about 60 instructions per item
   against roughly 4,900 per object for painting and Vello encoding
   together; `#[inline]` on the list's push methods took it from +4.2%.
-  This is the price of Vello-only mode; in 7b, basic shapes skip Vello's
-  encoding instead.
+  7b step 1 removed it: the Vello path now records directly.

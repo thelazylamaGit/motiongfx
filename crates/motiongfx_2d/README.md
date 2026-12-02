@@ -321,9 +321,9 @@ it. See [text caching](../../docs/text-caching.md) for costs and rationale.
 
 `Scene::compile` consumes the scene, builds a MotionGfx timeline and
 bakes its targets. `CompiledScene::sample` uses the existing MotionGfx sampler;
-`Painter` describes sampled state as a `scenery_render::DisplayList`, which a
-renderer draws (`scenery_render::vello::encode` records it into a
-`vello::Scene`). Object state is stored once, with geometry transforms
+`Painter` paints sampled state into any `scenery_render::Sink`, such as
+`scenery_render::vello::Recorder`, which records straight into a
+`vello::Scene`. A `View` says how the canvas fits the viewport. Object state is stored once, with geometry transforms
 calculated when painting. The painter caches visible path ranges, text layout
 and rounded triangles between frames, rebuilding an entry only when its object
 changes; register extra fonts through `painter.fonts_mut()`. There is no

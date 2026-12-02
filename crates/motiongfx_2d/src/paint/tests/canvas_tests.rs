@@ -34,7 +34,8 @@ fn revealed_path_is_seekable_and_movement_does_not_rebuild_geometry()
         animation.sample(ms(time));
         rendered.reset();
         renderer.render(&animation, &mut rendered, size, size, 1.0);
-        let geometry = &renderer.path_geometry[path.id().index()];
+        let geometry =
+            &renderer.painter.path_geometry[path.id().index()];
         let actual_end = geometry
             .visible
             .segments()

@@ -71,8 +71,11 @@ fn word_paint_seeks_and_source_changes_do_not_use_stale_ranges() {
             frame.encoding().resources.glyph_runs.len(),
             batches
         );
-        assert_eq!(renderer.text_layouts[0].fonts.builds(), builds);
-        assert_eq!(renderer.text_layouts[0].mappings, builds);
+        assert_eq!(
+            renderer.painter.text_layouts[0].fonts.builds(),
+            builds
+        );
+        assert_eq!(renderer.painter.text_layouts[0].mappings, builds);
         if initial_draw.is_empty() {
             initial_draw = frame.encoding().draw_data.clone();
         } else if time == 0 {
@@ -106,8 +109,14 @@ fn a_reused_renderer_remaps_selection_ranges_without_reshaping() {
         ]);
         let mut frame = vello::Scene::new();
         renderer.render(&animation, &mut frame, size, size, 1.0);
-        assert_eq!(renderer.text_layouts[0].fonts.builds(), 1);
-        assert_eq!(renderer.text_layouts[0].mappings, mappings);
+        assert_eq!(
+            renderer.painter.text_layouts[0].fonts.builds(),
+            1
+        );
+        assert_eq!(
+            renderer.painter.text_layouts[0].mappings,
+            mappings
+        );
         assert_eq!(
             frame.encoding().resources.glyph_runs[0].glyphs.len(),
             first_batch_len
