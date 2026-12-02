@@ -35,6 +35,8 @@
 #[cfg(feature = "cpu")]
 pub mod cpu;
 mod display_list;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod sink;
 #[cfg(test)]
 mod test_frame;

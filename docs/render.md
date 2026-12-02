@@ -1,7 +1,7 @@
 # scenery_render: design
 
-Status: phase 7a done (2026-12-02); 7b steps 1 (the sink) and 1b (the
-CPU backend) done (2026-12-03), step 2 next. Phase 7 of
+Status: phase 7a done (2026-12-02); 7b steps 1 (the sink), 1b (the CPU
+backend) and 2a (the plan) done (2026-12-03), 2b next. Phase 7 of
 [scenery-plan.md](scenery-plan.md).
 
 `scenery_render` describes what a 2D frame draws and draws it. It replaced
@@ -172,6 +172,29 @@ Painter ──paint──▶ impl Sink ─┬─ vello::Recorder → vello::Scen
    world's change versions and comes with `scenery_2d`. An item a pipeline
    can't draw exactly (dashes, bevel joins, paths, text) goes to Vello,
    decided per item.
+
+   2a, done: the plan, on the CPU and unit-tested (`gpu::plan`,
+   `gpu::instance`). One shape pipeline draws all three kinds, picking
+   the distance function by a kind tag, so neighbouring simple shapes of
+   different kinds share one draw. An instance is 60 bytes: the transform
+   as `f32` coefficients, four geometry values, a corner radius, a stroke
+   width, fill and stroke colours packed as Vello packs them
+   (premultiplied RGBA8), and the kind with its ends. Drawn exactly, so
+   instanced: rectangles with one corner radius and no dashes (a sharp
+   rectangle's corners mitered within the limit or rounded), circles
+   without dashes, segments without dashes whose caps match. Everything
+   else, and any transform that can't be inverted, goes to Vello. The
+   plan splits the paint order into alternating runs of shapes and of
+   Vello content.
+
+   Later kinds (capsules, stars, custom shaders) are static descriptors
+   (name, WGSL distance function, parameter count, cost class) that every
+   SDF shape provides beside its kurbo outline, so Vello and the CPU
+   backend draw it as a path and the wgpu backend composes pipelines from
+   descriptors: cheap kinds sharing one, expensive or custom kinds each
+   their own. The three built-in kinds move onto descriptors when 2b
+   composes the shaders; the public `Sink::shape` method arrives with the
+   first new kind.
 3. **Composition and order.** Runs of Vello content render into a scratch
    texture and are composited at their index. Vello stores straight
    (unpremultiplied) alpha, so the composite premultiplies. Items are
