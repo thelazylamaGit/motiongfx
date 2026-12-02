@@ -12,7 +12,7 @@ pub(super) use vello::kurbo::Stroke;
 pub(super) use vello::peniko::Fill;
 
 use super::{Painter, View};
-use scenery_render::vello::Recorder;
+use scenery_render_vello::Recorder;
 
 /// Paints each frame straight into a `vello::Scene`, as the hosts do.
 #[derive(Default)]

@@ -49,7 +49,7 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
         painter.paint(
             &animation,
             view,
-            &mut scenery_render::vello::Recorder::new(&mut actual),
+            &mut scenery_render_vello::Recorder::new(&mut actual),
         );
         if morph_times.contains(&time) {
             morph_paths.push(actual.encoding().path_data.clone());
@@ -64,7 +64,7 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
         motiongfx_2d::Painter::default().paint(
             &fresh,
             view,
-            &mut scenery_render::vello::Recorder::new(&mut expected),
+            &mut scenery_render_vello::Recorder::new(&mut expected),
         );
         assert!(actual.encoding().n_paths > 0);
         assert_eq!(

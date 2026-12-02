@@ -17,7 +17,7 @@ scenery_render = { workspace = true }
 
 [dev-dependencies]
 # Tests compare Vello encodings of painted frames; the bench encodes too.
-scenery_render = { workspace = true, features = ["vello"] }
+scenery_render_vello = { workspace = true }
 vello = { workspace = true }
 criterion = { version = "0.8", features = ["html_reports"] }
 

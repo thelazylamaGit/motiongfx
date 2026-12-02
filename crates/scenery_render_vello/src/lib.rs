@@ -1,4 +1,6 @@
-//! [`Recorder`]: painting straight into a `vello::Scene`.
+//! Records `scenery_render` frames into a `vello::Scene`: a [`Recorder`]
+//! is a [`Sink`] that writes each item as it arrives.
+#![warn(missing_docs)]
 
 use std::sync::Arc;
 
@@ -7,7 +9,7 @@ use kurbo::{
 };
 use peniko::Fill;
 
-use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+use scenery_render::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
 
 /// A [`Sink`] that records each item into a `vello::Scene` as it arrives,
 /// after what the scene already holds.
@@ -22,7 +24,7 @@ use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
 /// use kurbo::{Affine, Circle, Point};
 /// use peniko::Color;
 /// use scenery_render::{Paint, Sink};
-/// use scenery_render::vello::Recorder;
+/// use scenery_render_vello::Recorder;
 ///
 /// let mut scene = vello::Scene::new();
 /// Recorder::new(&mut scene).circle(
@@ -166,8 +168,8 @@ mod tests {
     use peniko::{Blob, FontData};
 
     use super::*;
-    use crate::DisplayList;
-    use crate::test_frame::{Glyphs, frame};
+    use scenery_render::DisplayList;
+    use scenery_render::test_util::{Glyphs, frame};
 
     /// Recording a frame into a list and replaying it into Vello encodes
     /// exactly what recording it straight into Vello does. Glyph runs are

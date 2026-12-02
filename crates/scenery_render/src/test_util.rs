@@ -1,4 +1,5 @@
-//! A frame with one of every kind of item, for backend tests.
+//! A frame with one of every kind of item, for backend crates' tests
+//! (feature `test-util`).
 
 use std::sync::Arc;
 
@@ -10,17 +11,13 @@ use peniko::{Color, FontData};
 
 use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
 
-/// Whether [`frame`] paints a glyph run.
+/// Whether [`frame`] paints a glyph run. Some backends parse the font
+/// while recording, so their tests need a real font or no glyphs.
 #[derive(Debug, Clone, Copy)]
 pub enum Glyphs {
+    /// Paint a glyph run.
     With,
-    #[cfg_attr(
-        not(any(feature = "vello", feature = "cpu")),
-        expect(
-            dead_code,
-            reason = "only backend tests leave glyphs out"
-        )
-    )]
+    /// Leave glyphs out.
     Without,
 }
 

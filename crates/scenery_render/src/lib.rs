@@ -1,12 +1,12 @@
-//! What a 2D frame draws, and the backends that draw it.
+//! What a 2D frame draws: the [`Sink`] a painter sends items to, and the
+//! [`DisplayList`] that records them.
 //!
-//! A painter sends a frame's items to a [`Sink`]. Each backend implements
-//! it in its own form: [`vello::Recorder`] (feature `vello`) writes straight
-//! into a `vello::Scene`, [`cpu::Renderer`] (feature `cpu`) draws into a
-//! pixel buffer with no GPU, and [`DisplayList`] records the frame for
-//! backends that need all of it before drawing, and replays it into any
-//! sink. Shapes and transforms are kurbo's `f64` types, passed on exactly
-//! as given. See `docs/render.md` for the design.
+//! Backends are separate crates, each implementing the sink in its own
+//! form: `scenery_render_vello` records into a `vello::Scene`,
+//! `scenery_render_vello_cpu` draws into a pixel buffer with no GPU, and
+//! `scenery_render_wgpu` draws a recorded list with instanced pipelines.
+//! Shapes and transforms are kurbo's `f64` types, passed on exactly as
+//! given. See `docs/render.md` for the design.
 //!
 //! # Examples
 //!
@@ -32,16 +32,10 @@
 //! ```
 #![warn(missing_docs)]
 
-#[cfg(feature = "cpu")]
-pub mod cpu;
 mod display_list;
-#[cfg(feature = "gpu")]
-mod gpu;
 mod sink;
-#[cfg(test)]
-mod test_frame;
-#[cfg(feature = "vello")]
-pub mod vello;
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_util;
 
-pub use display_list::DisplayList;
+pub use display_list::{DisplayList, Item};
 pub use sink::{Glyph, GlyphRun, Paint, Sink, StrokePaint};

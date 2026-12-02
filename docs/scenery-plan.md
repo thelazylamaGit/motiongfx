@@ -70,10 +70,11 @@ MotionGfx (agnostic of any world)
 Scenery shared libraries (no MotionGfx dependency, no world of their own)
   scenery_text         shaping, layout, glyph mapping; later editing support
                                                          (was motiongfx_text)
-  scenery_render       display list and wgpu renderer: instanced pipelines for
-                       simple shapes, Vello for general vectors, atlases,
-                       layers, effects; retained recordings for UI, batches
-                       for the canvas                    (was vello_motiongfx)
+  scenery_render       paint sink and display list   (was vello_motiongfx)
+  scenery_render_*     backends, one crate each, named after the library they
+                       wrap: _vello, _vello_cpu, and _wgpu (our instanced
+                       pipelines, Vello for general vectors; later atlases,
+                       layers, effects, retained recordings for UI)
   scenery_winit        window, surface, input events, accessibility adapter,
                        frame loop               (window half of vello_winit_motiongfx)
   scenery_audio        instruments, voices, mixer, output (engine half of motiongfx_audio)
@@ -108,7 +109,18 @@ contents move as listed.
 Guard rule: no `scenery_*` crate except the integration depends on a
 `motiongfx` crate, apart from `motiongfx_interp` (easing and springs, which
 has no timeline and could later be renamed to reflect that). A Scenery-only example
-proves this with every change.
+proves this with every change, and `scenery_render`'s `independence` test
+checks the manifests.
+
+Repository: Scenery moves to its own repository when it stands alone:
+`scenery_2d` exists with `motiongfx_2d`'s world, MotionGfx keeps only the
+`scenery_motiongfx` integration, and the APIs have settled enough that
+changes don't routinely span both. Until then the crates live in this
+workspace so changes across both stay atomic, and the move is mechanical
+(`git filter-repo` or `git subtree split` keeps their history). A plain
+`scenery` umbrella crate, re-exporting the family behind features as
+`bevy` and `xilem` do, comes with the move, when there is a family to
+gather and outside users to serve.
 
 ### What moves where
 

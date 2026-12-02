@@ -1,26 +1,22 @@
 # Scenery Render
 
-What a 2D frame draws, and the backends that draw it. It has no dependency
-on MotionGfx: anything that can describe a frame can paint one. See
+What a 2D frame draws: the `Sink` a painter sends items to, and the
+`DisplayList` that records them. It depends only on kurbo and peniko and
+knows nothing of MotionGfx; backends are separate crates. See
 [the design](../../docs/render.md).
 
-A painter sends a frame's items to a `Sink`, one call per item in paint
-order: rectangles (possibly rounded), circles, segments, short outlines,
-shared paths and glyph runs. Shapes arrive as kurbo's own types and
-paint as a fill colour plus an optional borrowed stroke, so each backend
-gets exactly what the painter knows and copies only what it must.
+A painter calls the sink once per item, in paint order: rectangles
+(possibly rounded), circles, segments, short outlines, shared paths and
+glyph runs. Shapes arrive as kurbo's own types with a fill colour and an
+optional borrowed stroke, so each backend gets exactly what the painter
+knows and copies only what it must. Painters are generic over the sink, so
+calls are statically dispatched; the trait isn't meant for `dyn Sink`.
 
-- `vello::Recorder` (feature `vello`) records each item straight into a
-  `vello::Scene`, after whatever the scene already holds, so a host can add
-  its own content (controls, overlays) around it.
-- `cpu::Renderer` (feature `cpu`) draws on the CPU with `vello_cpu`: paint
-  into it, then `render` the frame over a background into a premultiplied
-  RGBA8 buffer. No GPU is needed, for headless export, tests and machines
-  without compute shaders.
-- `DisplayList` records a whole frame, one vector per primitive kind plus
-  side tables, for backends that need all of it before drawing. `replay`
-  sends it to any sink. Clear and refill it each frame; it keeps its
-  allocations.
+`DisplayList` records a whole frame, one vector per primitive kind plus side
+tables, for backends that need all of it before drawing. Backends read it
+back with `items()` (or `items_in(range)`), each an `Item` that can
+`replay` into any sink. Clear and refill it each frame; it keeps its
+allocations.
 
 ```rust
 use kurbo::{Affine, Rect, Stroke};
@@ -43,6 +39,13 @@ list.rect(
 assert_eq!(list.len(), 1);
 ```
 
-Painters are generic over the sink, so calls are statically dispatched;
-the trait isn't meant for `dyn Sink`. MotionGfx scenes are painted by
-`motiongfx_2d::Painter`. An instanced wgpu backend is in progress.
+| Backend crate | Draws with |
+| --- | --- |
+| [`scenery_render_vello`](../scenery_render_vello/README.md) | Vello: records into a `vello::Scene` |
+| [`scenery_render_vello_cpu`](../scenery_render_vello_cpu/README.md) | `vello_cpu`: into an RGBA buffer, no GPU |
+| [`scenery_render_wgpu`](../scenery_render_wgpu/README.md) | instanced wgpu pipelines, Vello for the rest (in progress) |
+
+The `test-util` feature exposes `test_util::frame`, one of every kind of
+item, for backend crates' tests. MotionGfx scenes are painted by
+`motiongfx_2d::Painter`. No `scenery_*` crate may depend on a MotionGfx
+crate; a test in this crate checks the workspace's manifests.

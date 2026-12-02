@@ -13,7 +13,7 @@ zgui = ["dep:zgui_editor"]
 [dependencies]
 zgui_editor = { workspace = true, optional = true, features = ["audio"] }
 motiongfx_2d = { workspace = true }
-scenery_render = { workspace = true, features = ["vello"] }
+scenery_render_vello = { workspace = true }
 vello_winit_motiongfx = { workspace = true, features = ["audio"] }
 motiongfx_audio = { workspace = true, features = ["fundsp"] }
 motiongfx = { workspace = true, default-features = true }
@@ -27,7 +27,7 @@ criterion = { version = "0.8", features = ["html_reports"] }
 # Fingerprinting vello encodings in the headless checks.
 bytemuck = "1"
 # Capturing frames on the CPU as PNG files in the headless checks.
-scenery_render = { workspace = true, features = ["vello", "cpu"] }
+scenery_render_vello_cpu = { workspace = true }
 png = "0.18"
 
 [[bench]]

@@ -58,7 +58,7 @@ impl View {
 /// use motiongfx::prelude::s;
 /// use motiongfx_2d::prelude::*;
 /// use motiongfx_2d::{Painter, View};
-/// use scenery_render::vello::Recorder;
+/// use scenery_render_vello::Recorder;
 ///
 /// let mut scene = Scene::new();
 /// let dot = scene.add(Circle::new(12.0));

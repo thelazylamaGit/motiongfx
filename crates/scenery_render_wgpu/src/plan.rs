@@ -3,9 +3,9 @@
 
 use std::ops::Range;
 
-use super::instance::Instance;
-use crate::DisplayList;
-use crate::display_list::Item;
+use scenery_render::{DisplayList, Item};
+
+use crate::instance::Instance;
 
 /// A stretch of the paint order drawn one way.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,16 +34,23 @@ impl Plan {
         self.runs.clear();
         for (index, item) in list.items().enumerate() {
             let instance = match item {
-                Item::Rect(transform, shape, paint) => {
-                    Instance::rect(transform, shape, paint)
-                }
-                Item::Circle(transform, shape, paint) => {
-                    Instance::circle(transform, shape, paint)
-                }
-                Item::Segment(transform, shape, stroke) => {
-                    Instance::segment(transform, shape, stroke)
-                }
-                Item::Other => None,
+                Item::Rect {
+                    transform,
+                    shape,
+                    paint,
+                } => Instance::rect(transform, shape, paint),
+                Item::Circle {
+                    transform,
+                    shape,
+                    paint,
+                } => Instance::circle(transform, shape, paint),
+                Item::Segment {
+                    transform,
+                    shape,
+                    stroke,
+                } => Instance::segment(transform, shape, stroke),
+                // Outlines, paths, glyphs and any later kind go to Vello.
+                _ => None,
             };
             match instance {
                 Some(instance) => self.push_instance(instance),
@@ -88,8 +95,8 @@ mod tests {
     use peniko::{Blob, Color, FontData};
 
     use super::*;
-    use crate::test_frame::{Glyphs, frame};
-    use crate::{Paint, Sink, StrokePaint};
+    use scenery_render::test_util::{Glyphs, frame};
+    use scenery_render::{Paint, Sink, StrokePaint};
 
     #[test]
     fn splits_the_test_frame_into_shapes_then_vello() {

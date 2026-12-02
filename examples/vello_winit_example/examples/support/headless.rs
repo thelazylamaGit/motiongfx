@@ -13,8 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use motiongfx_2d::{CompiledScene, Painter, Size, View};
-use scenery_render::cpu;
-use scenery_render::vello::Recorder;
+use scenery_render_vello::Recorder;
 
 #[path = "fingerprint.rs"]
 mod fingerprint;
@@ -101,7 +100,8 @@ fn capture(animation: &mut CompiledScene, dir: &Path) {
     let background = *animation.background();
     let end = animation.duration();
     let mut painter = Painter::default();
-    let mut renderer = cpu::Renderer::new(width, height);
+    let mut renderer =
+        scenery_render_vello_cpu::Renderer::new(width, height);
     let mut pixels =
         vec![0; usize::from(width) * usize::from(height) * 4];
     let name = example_name();

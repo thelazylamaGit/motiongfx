@@ -1,0 +1,19 @@
+[package]
+name = "scenery_render_wgpu"
+description = "Draws scenery_render frames with instanced wgpu pipelines, and Vello for the rest."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+scenery_render = { workspace = true }
+kurbo = "0.13"
+peniko = { workspace = true, features = ["std"] }
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+scenery_render = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

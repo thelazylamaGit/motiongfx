@@ -2346,6 +2346,7 @@ dependencies = [
  "peniko",
  "peniko_motiongfx",
  "scenery_render",
+ "scenery_render_vello",
  "vello",
 ]
 
@@ -3732,11 +3733,38 @@ dependencies = [
 name = "scenery_render"
 version = "0.5.0"
 dependencies = [
+ "kurbo",
+ "peniko",
+]
+
+[[package]]
+name = "scenery_render_vello"
+version = "0.5.0"
+dependencies = [
+ "kurbo",
+ "peniko",
+ "scenery_render",
+ "vello",
+]
+
+[[package]]
+name = "scenery_render_vello_cpu"
+version = "0.5.0"
+dependencies = [
+ "kurbo",
+ "peniko",
+ "scenery_render",
+ "vello_cpu",
+]
+
+[[package]]
+name = "scenery_render_wgpu"
+version = "0.5.0"
+dependencies = [
  "bytemuck",
  "kurbo",
  "peniko",
- "vello",
- "vello_cpu",
+ "scenery_render",
 ]
 
 [[package]]
@@ -4959,7 +4987,8 @@ dependencies = [
  "peniko_motiongfx",
  "png",
  "pollster",
- "scenery_render",
+ "scenery_render_vello",
+ "scenery_render_vello_cpu",
  "vello",
  "vello_winit_motiongfx",
  "winit",
@@ -4973,7 +5002,7 @@ dependencies = [
  "motiongfx_2d",
  "motiongfx_audio",
  "pollster",
- "scenery_render",
+ "scenery_render_vello",
  "vello",
  "winit",
 ]
@@ -6777,7 +6806,7 @@ name = "zgui_editor"
 version = "0.5.0"
 dependencies = [
  "motiongfx_2d",
- "scenery_render",
+ "scenery_render_vello",
  "vello",
  "vello_winit_motiongfx",
  "zgui",

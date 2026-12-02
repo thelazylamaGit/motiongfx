@@ -14,7 +14,7 @@ audio = ["dep:motiongfx_audio"]
 [dependencies]
 motiongfx_audio = { workspace = true, optional = true, features = ["cpal"] }
 motiongfx_2d = { workspace = true }
-scenery_render = { workspace = true, features = ["vello"] }
+scenery_render_vello = { workspace = true }
 vello = { workspace = true }
 winit = { workspace = true }
 pollster = { workspace = true }

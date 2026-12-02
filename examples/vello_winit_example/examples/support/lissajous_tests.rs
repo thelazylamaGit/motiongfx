@@ -53,7 +53,7 @@ fn frame(
     motiongfx_2d::Painter::default().paint(
         animation,
         view,
-        &mut scenery_render::vello::Recorder::new(&mut frame),
+        &mut scenery_render_vello::Recorder::new(&mut frame),
     );
     frame
 }

@@ -28,7 +28,7 @@ use criterion::{
 use motiongfx_2d::Painter;
 use motiongfx_2d::View;
 use motiongfx_2d::{CompiledScene, Size};
-use scenery_render::vello::Recorder;
+use scenery_render_vello::Recorder;
 
 #[allow(dead_code, reason = "only `build_animation` is used here")]
 #[path = "../examples/sorting.rs"]

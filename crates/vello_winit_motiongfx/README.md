@@ -4,7 +4,7 @@ Reusable native window/GPU host extracted from `vello_winit_example`.
 `Window::new(title, canvas_size).run(animation)` fits the logical canvas into
 the window, samples the shared `motiongfx_2d::CompiledScene`, paints it into a
 frame's `vello::Scene` with a `motiongfx_2d::Painter` through
-`scenery_render::vello::Recorder`. Pass a painter with extra
+`scenery_render_vello::Recorder`. Pass a painter with extra
 fonts through `Window::painter`. Duration comes from
 the track, including waits; the current preview requires a nonzero duration.
 

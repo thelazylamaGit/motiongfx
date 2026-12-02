@@ -55,15 +55,98 @@ pub struct DisplayList {
     glyphs: Vec<Glyph>,
 }
 
-/// One item of a list, as [`DisplayList::items`] shows it.
-#[cfg(feature = "gpu")]
+/// One recorded item, as a backend reads it back from a [`DisplayList`].
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Item<'a> {
-    Rect(Affine, &'a RoundedRect, Paint<'a>),
-    Circle(Affine, &'a Circle, Paint<'a>),
-    Segment(Affine, &'a Line, StrokePaint<'a>),
-    /// Outlines, paths and glyph runs.
-    Other,
+#[non_exhaustive]
+pub enum Item<'a> {
+    /// A rectangle, possibly with rounded corners.
+    Rect {
+        /// From the shape's space to the target's pixels.
+        transform: Affine,
+        /// The rectangle.
+        shape: &'a RoundedRect,
+        /// Its fill and outline.
+        paint: Paint<'a>,
+    },
+    /// A circle.
+    Circle {
+        /// From the shape's space to the target's pixels.
+        transform: Affine,
+        /// The circle.
+        shape: &'a Circle,
+        /// Its fill and outline.
+        paint: Paint<'a>,
+    },
+    /// A straight stroked segment.
+    Segment {
+        /// From the shape's space to the target's pixels.
+        transform: Affine,
+        /// The segment.
+        shape: &'a Line,
+        /// Its stroke.
+        stroke: StrokePaint<'a>,
+    },
+    /// A short outline given by its path elements.
+    Outline {
+        /// From the shape's space to the target's pixels.
+        transform: Affine,
+        /// The outline's path elements.
+        elements: &'a [PathEl],
+        /// Its fill and outline.
+        paint: Paint<'a>,
+    },
+    /// A path with shared geometry.
+    Path {
+        /// From the shape's space to the target's pixels.
+        transform: Affine,
+        /// The path.
+        geometry: &'a Arc<BezPath>,
+        /// Its fill and outline.
+        paint: Paint<'a>,
+    },
+    /// A run of glyphs.
+    Glyphs {
+        /// The settings the glyphs share.
+        run: GlyphRun<'a>,
+        /// The glyphs.
+        glyphs: &'a [Glyph],
+    },
+}
+
+impl Item<'_> {
+    /// Sends this item to `sink`.
+    pub fn replay(self, sink: &mut impl Sink) {
+        match self {
+            Item::Rect {
+                transform,
+                shape,
+                paint,
+            } => sink.rect(transform, *shape, paint),
+            Item::Circle {
+                transform,
+                shape,
+                paint,
+            } => sink.circle(transform, *shape, paint),
+            Item::Segment {
+                transform,
+                shape,
+                stroke,
+            } => sink.segment(transform, *shape, stroke),
+            Item::Outline {
+                transform,
+                elements,
+                paint,
+            } => sink.outline(transform, elements, paint),
+            Item::Path {
+                transform,
+                geometry,
+                paint,
+            } => sink.path(transform, geometry, paint),
+            Item::Glyphs { run, glyphs } => {
+                sink.glyphs(run, glyphs.iter().copied());
+            }
+        }
+    }
 }
 
 /// Which kind an entry of the paint order is, and its index in that kind's
@@ -207,114 +290,90 @@ impl DisplayList {
 
     /// Sends every item to `sink`, in paint order.
     pub fn replay(&self, sink: &mut impl Sink) {
-        self.replay_range(0..self.order.len(), sink);
-    }
-
-    /// Sends the items at `range` of the paint order to `sink`.
-    pub(crate) fn replay_range(
-        &self,
-        range: std::ops::Range<usize>,
-        sink: &mut impl Sink,
-    ) {
-        for entry in &self.order[range] {
-            match *entry {
-                Entry::Rect(i) => {
-                    let item = &self.rects[i as usize];
-                    sink.rect(
-                        item.transform,
-                        item.shape,
-                        self.paint(item.paint),
-                    );
-                }
-                Entry::Circle(i) => {
-                    let item = &self.circles[i as usize];
-                    sink.circle(
-                        item.transform,
-                        item.shape,
-                        self.paint(item.paint),
-                    );
-                }
-                Entry::Segment(i) => {
-                    let item = &self.segments[i as usize];
-                    sink.segment(
-                        item.transform,
-                        item.shape,
-                        self.stroke_paint(item.stroke),
-                    );
-                }
-                Entry::Outline(i) => {
-                    let item = &self.outlines[i as usize];
-                    sink.outline(
-                        item.transform,
-                        slice(&self.elements, item.elements),
-                        self.paint(item.paint),
-                    );
-                }
-                Entry::Path(i) => {
-                    let item = &self.paths[i as usize];
-                    sink.path(
-                        item.transform,
-                        &self.geometries[item.geometry as usize],
-                        self.paint(item.paint),
-                    );
-                }
-                Entry::Glyphs(i) => {
-                    let item = &self.glyph_runs[i as usize];
-                    sink.glyphs(
-                        GlyphRun {
-                            transform: item.transform,
-                            font: &self.fonts[item.font as usize],
-                            font_size: item.font_size,
-                            normalized_coords: slice(
-                                &self.coords,
-                                item.coords,
-                            ),
-                            brush: item.brush,
-                        },
-                        slice(&self.glyphs, item.glyphs)
-                            .iter()
-                            .copied(),
-                    );
-                }
-            }
+        for item in self.items() {
+            item.replay(sink);
         }
     }
 
-    /// Every item, in paint order, as a backend that draws some kinds
-    /// itself sees them; the rest are [`Item::Other`].
-    #[cfg(feature = "gpu")]
-    pub(crate) fn items(
+    /// Every item, in paint order.
+    pub fn items(
         &self,
-    ) -> impl ExactSizeIterator<Item = Item<'_>> {
-        self.order.iter().map(|entry| match *entry {
+    ) -> impl ExactSizeIterator<Item = Item<'_>> + '_ {
+        self.order.iter().map(|entry| self.item(*entry))
+    }
+
+    /// The items at `range` of the paint order.
+    ///
+    /// # Panics
+    ///
+    /// If `range` reaches past the list's [`len`](Self::len).
+    pub fn items_in(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> impl ExactSizeIterator<Item = Item<'_>> + '_ {
+        self.order[range].iter().map(|entry| self.item(*entry))
+    }
+
+    fn item(&self, entry: Entry) -> Item<'_> {
+        match entry {
             Entry::Rect(i) => {
                 let item = &self.rects[i as usize];
-                Item::Rect(
-                    item.transform,
-                    &item.shape,
-                    self.paint(item.paint),
-                )
+                Item::Rect {
+                    transform: item.transform,
+                    shape: &item.shape,
+                    paint: self.paint(item.paint),
+                }
             }
             Entry::Circle(i) => {
                 let item = &self.circles[i as usize];
-                Item::Circle(
-                    item.transform,
-                    &item.shape,
-                    self.paint(item.paint),
-                )
+                Item::Circle {
+                    transform: item.transform,
+                    shape: &item.shape,
+                    paint: self.paint(item.paint),
+                }
             }
             Entry::Segment(i) => {
                 let item = &self.segments[i as usize];
-                Item::Segment(
-                    item.transform,
-                    &item.shape,
-                    self.stroke_paint(item.stroke),
-                )
+                Item::Segment {
+                    transform: item.transform,
+                    shape: &item.shape,
+                    stroke: self.stroke_paint(item.stroke),
+                }
             }
-            Entry::Outline(_) | Entry::Path(_) | Entry::Glyphs(_) => {
-                Item::Other
+            Entry::Outline(i) => {
+                let item = &self.outlines[i as usize];
+                Item::Outline {
+                    transform: item.transform,
+                    elements: slice(&self.elements, item.elements),
+                    paint: self.paint(item.paint),
+                }
             }
-        })
+            Entry::Path(i) => {
+                let item = &self.paths[i as usize];
+                Item::Path {
+                    transform: item.transform,
+                    geometry: &self.geometries
+                        [item.geometry as usize],
+                    paint: self.paint(item.paint),
+                }
+            }
+            Entry::Glyphs(i) => {
+                let item = &self.glyph_runs[i as usize];
+                Item::Glyphs {
+                    run: GlyphRun {
+                        transform: item.transform,
+                        font: &self.fonts[item.font as usize],
+                        font_size: item.font_size,
+                        normalized_coords: slice(
+                            &self.coords,
+                            item.coords,
+                        ),
+                        brush: item.brush,
+                    },
+                    glyphs: slice(&self.glyphs, item.glyphs),
+                }
+            }
+        }
     }
 
     fn store(&mut self, paint: Paint<'_>) -> StoredPaint {
@@ -465,7 +524,7 @@ mod tests {
     use peniko::Blob;
 
     use super::*;
-    use crate::test_frame::{Glyphs, frame};
+    use crate::test_util::{Glyphs, frame};
 
     /// Writes down every call it receives, so two ways of painting a frame
     /// can be compared call by call.
@@ -530,7 +589,9 @@ mod tests {
         let mut list = DisplayList::new();
         frame(&mut list, &font, Glyphs::With);
         let mut part = Log::default();
-        list.replay_range(2..5, &mut part);
+        for item in list.items_in(2..5) {
+            item.replay(&mut part);
+        }
         assert_eq!(part.0, direct.0[2..5]);
     }
 

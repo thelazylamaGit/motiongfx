@@ -5,7 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use kurbo::{Affine, Cap, Circle, Join, Line, RoundedRect, Stroke};
 use peniko::Color;
 
-use crate::{Paint, StrokePaint};
+use scenery_render::{Paint, StrokePaint};
 
 /// One shape, uploaded as-is to the shape pipeline's instance buffer.
 ///

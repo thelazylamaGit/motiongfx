@@ -316,7 +316,7 @@ Authored examples import their shapes, styles, signals and 2D scene alias from
 `motiongfx_2d`. The shared lifecycle lives in `motiongfx_authoring`.
 `vello_winit_motiongfx::Window` samples that animation, paints it into a
 Vello scene with a `motiongfx_2d::Painter` through
-`scenery_render::vello::Recorder`. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their
+`scenery_render_vello::Recorder`. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their
 custom Vello drawing. See [architecture](../../docs/architecture.md).
 
 ## Analytical spring comparison

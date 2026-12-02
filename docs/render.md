@@ -24,7 +24,10 @@ in 7b can only come from the new pipelines.
 
 | Crate | Owns |
 | --- | --- |
-| `scenery_render` | `Sink` and its paint types, `DisplayList` (kurbo and peniko types only); the `vello` feature adds `vello::Recorder` |
+| `scenery_render` | `Sink` and its paint types, `DisplayList` with its public read API (`items`, `Item::replay`); kurbo and peniko only. `test-util` exposes a frame for backend tests |
+| `scenery_render_vello` | `Recorder`: the sink writing into a `vello::Scene` |
+| `scenery_render_vello_cpu` | `Renderer`: the sink drawing with `vello_cpu` into RGBA pixels |
+| `scenery_render_wgpu` | the instanced backend (in progress) |
 | `motiongfx_2d` | `Painter`: paints a `Canvas` into any sink, with the caches that needs (visible path ranges, triangle outlines, shaped text) and the font system; `View` |
 | hosts (`vello_winit_motiongfx`, `zgui_editor`) | the GPU side for now: they paint into their `vello::Scene` through a `Recorder`, next to their own content (playback controls, custom demos) |
 
@@ -120,9 +123,9 @@ softbuffer presenter for a CPU preview if one is needed.
 ### Shape
 
 ```
-Painter ──paint──▶ impl Sink ─┬─ vello::Recorder → vello::Scene    Vello only, no copy
-                              ├─ DisplayList     → gpu::Renderer   instanced + Vello (step 2)
-                              └─ cpu::Renderer   → RGBA pixels     vello_cpu, no GPU
+Painter ──paint──▶ impl Sink ─┬─ scenery_render_vello::Recorder → vello::Scene  Vello only, no copy
+                              ├─ DisplayList → scenery_render_wgpu::Renderer       instanced + Vello (step 2)
+                              └─ scenery_render_vello_cpu::Renderer → RGBA pixels  no GPU
 ```
 
 - `Sink` takes kurbo's shape types (`RoundedRect`, `Circle`, `Line`,
@@ -218,6 +221,19 @@ borders, elliptical and superellipse corners, dashed borders, clip chains,
 paint tables in data textures, damage) for mostly axis-aligned UI, while we
 need a full transform per instance and Vello's stroke semantics. Adapted
 code is attributed.
+
+### Crates, not features
+
+Each backend is its own crate, as AnyRender, imaging and zgui do: the core
+stays dependency-light, a backend's dependencies and versions are its own,
+users pull in only the backend they use, and the compiler keeps backends
+out of each other's internals. As features in one crate, the backends had
+already needed `cfg` on private APIs and lint exceptions that depended on
+which features were on, and five feature combinations to test. Backends
+outside the core need a public read API on the display list, which also
+lets others write backends. Names follow the library wrapped
+(`scenery_render_vello_cpu`, later `_vello_hybrid` or `_tiny_skia`); ours
+on wgpu is named after the API it targets.
 
 ## Later
 

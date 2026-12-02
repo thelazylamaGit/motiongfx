@@ -1,4 +1,7 @@
-//! [`Renderer`]: drawing frames on the CPU with `vello_cpu`.
+//! Draws `scenery_render` frames on the CPU with `vello_cpu`, into RGBA
+//! pixel buffers, with no GPU: a [`Renderer`] is a [`Sink`] you paint into,
+//! then render.
+#![warn(missing_docs)]
 
 use std::sync::Arc;
 
@@ -11,7 +14,7 @@ use vello_cpu::{
     TargetInit,
 };
 
-use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+use scenery_render::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
 
 /// Vello's tolerance for flattening curved shapes into path segments, used
 /// here too so both backends draw the same outlines.
@@ -28,7 +31,7 @@ const SHAPE_TOLERANCE: f64 = 0.1;
 /// ```
 /// use kurbo::{Affine, Rect};
 /// use peniko::Color;
-/// use scenery_render::cpu::Renderer;
+/// use scenery_render_vello_cpu::Renderer;
 /// use scenery_render::{Paint, Sink};
 ///
 /// let mut renderer = Renderer::new(4, 4);
@@ -253,7 +256,7 @@ mod tests {
     use peniko::{Blob, FontData};
 
     use super::*;
-    use crate::test_frame::{Glyphs, frame};
+    use scenery_render::test_util::{Glyphs, frame};
 
     const BACKGROUND: [u8; 4] = [10, 20, 30, 255];
 

@@ -19,7 +19,7 @@
 //! and run it with [`VelloWinitApp`].
 #![warn(missing_docs)]
 use motiongfx_2d::View;
-use scenery_render::vello::Recorder;
+use scenery_render_vello::Recorder;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vello::kurbo::Size;

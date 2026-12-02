@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use motiongfx_2d::View;
-use scenery_render::vello::Recorder;
+use scenery_render_vello::Recorder;
 use vello::Scene;
 use vello::kurbo::Size;
 use zgui::surface::{SurfaceRenderCx, SurfaceRenderer, wgpu};

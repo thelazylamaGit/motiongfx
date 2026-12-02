@@ -9,7 +9,7 @@ use peniko::{Color, FontData};
 
 /// Receives a frame's items in paint order. Each backend implements it in
 /// its own form: [`DisplayList`](crate::DisplayList) records the frame,
-/// [`vello::Recorder`](crate::vello::Recorder) writes straight into a
+/// `scenery_render_vello::Recorder` writes straight into a
 /// `vello::Scene`.
 ///
 /// Shapes arrive as the kurbo types they are, so a backend can draw each
