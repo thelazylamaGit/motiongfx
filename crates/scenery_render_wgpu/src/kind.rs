@@ -25,25 +25,10 @@ const RECT: ShapeKind = ShapeKind {
     wgsl: include_str!("shaders/rect.wgsl"),
 };
 
-const CIRCLE: ShapeKind = ShapeKind {
-    name: "circle",
-    wgsl: include_str!("shaders/circle.wgsl"),
-};
-
-const SEGMENT: ShapeKind = ShapeKind {
-    name: "segment",
-    wgsl: include_str!("shaders/segment.wgsl"),
-};
-
 /// The built-in kinds, indexed by their [`Kind`] tag.
-pub(crate) const BUILT_IN: [&ShapeKind; 3] =
-    [&RECT, &CIRCLE, &SEGMENT];
+pub(crate) const BUILT_IN: [&ShapeKind; 1] = [&RECT];
 
-const _: () = {
-    assert!(Kind::Rect as usize == 0);
-    assert!(Kind::Circle as usize == 1);
-    assert!(Kind::Segment as usize == 2);
-};
+const _: () = assert!(Kind::Box as usize == 0);
 
 /// The shared prelude.
 const PRELUDE: &str = include_str!("shaders/shape.wgsl");
@@ -115,14 +100,13 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_follows_the_kind_order() {
+    fn dispatch_falls_back_to_the_last_kind() {
         let source = shader(&BUILT_IN);
-        assert!(source.contains("case 0u: { return quad_rect(s); }"));
-        assert!(source.contains(
-            "case 1u: { return coverage_circle(p, s, f); }"
-        ));
+        assert!(source.contains("default: { return quad_rect(s); }"));
         assert!(
-            source.contains("default: { return quad_segment(s); }")
+            source.contains(
+                "default: { return coverage_rect(p, s, f); }"
+            )
         );
     }
 

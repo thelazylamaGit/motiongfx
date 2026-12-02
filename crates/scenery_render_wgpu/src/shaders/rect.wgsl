@@ -1,4 +1,5 @@
-// A rectangle with one corner radius. Geometry: `[x0, y0, x1, y1]`.
+// A box with one corner radius: rectangles, and circles and segments as
+// boxes (see `instance.rs`). Geometry: `[x0, y0, x1, y1]`.
 
 fn quad_rect(s: Shape) -> Quad {
     let half_stroke = s.stroke_width * 0.5;
@@ -48,7 +49,7 @@ fn coverage_rect(p: vec2<f32>, s: Shape, f: Footprint) -> Coverage {
     let fill = box_coverage(local, half, f, x, y);
     let inner = box_coverage(local, half - vec2(half_stroke), f, x, y);
     var outer: f32;
-    if s.ends == ENDS_ROUND {
+    if s.corner == CORNER_ROUND {
         // A round join: the outline's offset has rounded corners.
         let offset = rounded_box(local, half + vec2(half_stroke), half_stroke);
         outer = edge(offset.distance, offset.normal, f);

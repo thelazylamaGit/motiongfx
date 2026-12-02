@@ -9,10 +9,9 @@ struct Frame {
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 
-// How a stroke ends where the shape doesn't (see `instance::Ends`).
-const ENDS_SHARP: u32 = 0u;
-const ENDS_ROUND: u32 = 1u;
-const ENDS_SQUARE: u32 = 2u;
+// How a sharp box's stroke meets at its corners (see `instance::Corner`).
+const CORNER_SHARP: u32 = 0u;
+const CORNER_ROUND: u32 = 1u;
 
 // How far past a shape's edge the quad reaches, in pixels, so the
 // antialiased edge is covered.
@@ -24,7 +23,7 @@ struct Shape {
     radius: f32,
     stroke_width: f32,
     kind: u32,
-    ends: u32,
+    corner: u32,
 }
 
 // A parallelogram covering a shape in its own space: a corner and two edges.
@@ -63,11 +62,6 @@ fn edge(distance: f32, normal: vec2<f32>, f: Footprint) -> f32 {
     return clamp(0.5 - distance / units_along(f, normal), 0.0, 1.0);
 }
 
-// `v` as a unit vector, or `fallback` where it has no direction.
-fn unit_or(v: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
-    let length = length(v);
-    return select(fallback, v / length, length > 0.0);
-}
 
 // Coverage, along one axis, by the band [-half, half] around 0 of a pixel
 // centred at `at`: the overlap of the two intervals, exact for any width.

@@ -1,8 +1,16 @@
 //! [`Instance`]: one simple shape as the shape pipeline draws it, and which
 //! shapes it can draw exactly.
+//!
+//! Every simple shape is a rounded box, as GPUI's quad is: a rectangle as
+//! itself, a circle as a square whose corner radius is half its size, and a
+//! segment as a box along it, filled with the stroke's colour, whose corner
+//! radius is half its width for round caps. Positions and directions go into
+//! the instance's transform, so the shader only ever draws boxes.
 
 use bytemuck::{Pod, Zeroable};
-use kurbo::{Affine, Cap, Circle, Join, Line, RoundedRect, Stroke};
+use kurbo::{
+    Affine, Cap, Circle, Join, Line, Rect, RoundedRect, Stroke,
+};
 use peniko::Color;
 
 use scenery_render::{Item, Paint, StrokePaint};
@@ -15,49 +23,42 @@ use scenery_render::{Item, Paint, StrokePaint};
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
 pub(crate) struct Instance {
-    /// The affine from the shape's space to the target's pixels, as
-    /// kurbo's coefficients `[a, b, c, d, e, f]`.
+    /// The affine from the box's space to the target's pixels, as kurbo's
+    /// coefficients `[a, b, c, d, e, f]`.
     pub transform: [f32; 6],
-    /// Per kind: a rectangle's `[x0, y0, x1, y1]`, a circle's
-    /// `[cx, cy, r, 0]`, a segment's `[x0, y0, x1, y1]`.
+    /// The box, `[x0, y0, x1, y1]`.
     pub geometry: [f32; 4],
-    /// A rectangle's corner radius; zero otherwise.
+    /// The box's corner radius.
     pub radius: f32,
-    /// The stroke's width in the shape's space; zero when not stroked.
+    /// The stroke's width in the box's space; zero when not stroked.
     pub stroke_width: f32,
     /// The fill, premultiplied RGBA8 with red in the low byte; zero when
     /// not filled.
     pub fill: u32,
     /// The stroke's colour, packed as `fill` is.
     pub stroke: u32,
-    /// The [`Kind`] in the low byte and its [`Ends`] in the next.
+    /// The [`Kind`] in the low byte and its [`Corner`] in the next.
     pub shape: u32,
 }
 
 const _: () = assert!(size_of::<Instance>() == 60);
 
-/// Which distance function draws an instance.
+/// Which distance function draws an instance. Simple shapes are all boxes;
+/// later kinds (stars, arcs, custom shapes) get their own tags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Kind {
-    Rect = 0,
-    Circle = 1,
-    Segment = 2,
+    Box = 0,
 }
 
-/// How a stroke ends where the shape doesn't: a sharp rectangle's corners
-/// or a segment's caps.
+/// How a sharp box's stroke meets at its corners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-pub(crate) enum Ends {
-    /// Sharp corners (a miter join), or no extension past a segment's end
-    /// (a butt cap). Closed curved shapes use this too.
+pub(crate) enum Corner {
+    /// Sharp: a miter join, or no stroke at all.
     Sharp = 0,
-    /// Rounded by half the stroke width.
+    /// Rounded by half the stroke width: a round join.
     Round = 1,
-    /// Extended by half the stroke width with square corners (a square
-    /// cap).
-    Square = 2,
 }
 
 /// A rectangle's corner meets at a right angle; a miter join stays sharp
@@ -89,88 +90,97 @@ impl Instance {
         }
     }
 
-    /// `shape` as an instance, or `None` if the pipeline can't draw it
-    /// exactly: corners of different radii, a dashed outline, or a sharp
-    /// corner joined other than mitered or rounded.
+    /// `shape` as a box, or `None` if the pipeline can't draw it exactly:
+    /// corners of different radii, a dashed outline, or a sharp corner
+    /// joined other than mitered or rounded.
     pub fn rect(
         transform: Affine,
         shape: &RoundedRect,
         paint: Paint<'_>,
     ) -> Option<Self> {
         let radius = shape.radii().as_single_radius()?;
-        let ends = match paint.stroke {
+        let corner = match paint.stroke {
             // A rounded corner is a smooth curve, so the join never shows.
             Some(stroke) if radius == 0.0 => corner(stroke.style)?,
-            _ => Ends::Sharp,
+            _ => Corner::Sharp,
         };
-        let rect = shape.rect();
-        let instance = Self::new(
-            transform,
-            [rect.x0, rect.y0, rect.x1, rect.y1],
-            radius,
-            paint,
-            Kind::Rect,
-            ends,
-        )?;
-        Some(instance)
+        Self::new(transform, shape.rect(), radius, paint, corner)
     }
 
-    /// `shape` as an instance, or `None` if its outline is dashed.
+    /// `shape` as a square box with corners of its radius, or `None` if its
+    /// outline is dashed.
     pub fn circle(
         transform: Affine,
         shape: &Circle,
         paint: Paint<'_>,
     ) -> Option<Self> {
         let Circle { center, radius } = *shape;
-        Self::new(
-            transform,
-            [center.x, center.y, radius, 0.0],
-            0.0,
-            paint,
-            Kind::Circle,
-            Ends::Sharp,
-        )
+        let square = Rect::from_center_size(
+            center,
+            (2.0 * radius, 2.0 * radius),
+        );
+        Self::new(transform, square, radius, paint, Corner::Sharp)
     }
 
-    /// `shape` as an instance, or `None` if it is dashed or its two ends
-    /// have different caps.
+    /// `shape` as a box along it, filled with the stroke's colour: as long
+    /// as the segment plus any caps, as wide as the stroke, with corners of
+    /// half its width for round caps. `None` if it is dashed or its two
+    /// ends have different caps.
     pub fn segment(
         transform: Affine,
         shape: &Line,
         stroke: StrokePaint<'_>,
     ) -> Option<Self> {
         let style = stroke.style;
-        if style.start_cap != style.end_cap {
+        if style.start_cap != style.end_cap
+            || !style.dash_pattern.is_empty()
+        {
             return None;
         }
-        let ends = match style.start_cap {
-            Cap::Butt => Ends::Sharp,
-            Cap::Round => Ends::Round,
-            Cap::Square => Ends::Square,
+        let half_width = style.width * 0.5;
+        let (reach, radius) = match style.start_cap {
+            Cap::Butt => (0.0, 0.0),
+            Cap::Square => (half_width, 0.0),
+            Cap::Round => (half_width, half_width),
         };
         let Line { p0, p1 } = *shape;
+        let delta = p1 - p0;
+        let length = delta.hypot();
+        let along = if length > 0.0 {
+            delta / length
+        } else {
+            kurbo::Vec2::new(1.0, 0.0)
+        };
+        // The segment's own frame: x along it from `p0`, y across it.
+        let frame = Affine::new([
+            along.x, along.y, -along.y, along.x, p0.x, p0.y,
+        ]);
+        let body = Rect::new(
+            -reach,
+            -half_width,
+            length + reach,
+            half_width,
+        );
         Self::new(
-            transform,
-            [p0.x, p0.y, p1.x, p1.y],
-            0.0,
+            transform * frame,
+            body,
+            radius,
             Paint {
-                fill: None,
-                stroke: Some(stroke),
+                fill: Some(stroke.color),
+                stroke: None,
             },
-            Kind::Segment,
-            ends,
+            Corner::Sharp,
         )
     }
 
-    /// The parts every kind shares, or `None` for a dashed outline or a
-    /// transform the pipeline can't invert.
+    /// A box, or `None` for a dashed outline or a transform the pipeline
+    /// can't invert.
     fn new(
         transform: Affine,
-        geometry: [f64; 4],
+        rect: Rect,
         radius: f64,
         paint: Paint<'_>,
-        kind: Kind,
-        ends: Ends,
+        corner: Corner,
     ) -> Option<Self> {
         if !transform.is_finite() || transform.determinant() == 0.0 {
             return None;
@@ -186,23 +196,25 @@ impl Instance {
         };
         Some(Self {
             transform: transform.as_coeffs().map(|c| c as f32),
-            geometry: geometry.map(|g| g as f32),
+            geometry: [rect.x0, rect.y0, rect.x1, rect.y1]
+                .map(|g| g as f32),
             radius: radius as f32,
             stroke_width: stroke_width as f32,
             fill: paint.fill.map_or(0, packed),
             stroke,
-            shape: u32::from(kind as u8) | u32::from(ends as u8) << 8,
+            shape: u32::from(Kind::Box as u8)
+                | u32::from(corner as u8) << 8,
         })
     }
 }
 
-/// How a sharp rectangle's stroke meets at its corners, or `None` if the
-/// pipeline can't draw that join.
-fn corner(style: &Stroke) -> Option<Ends> {
+/// How a sharp box's stroke meets at its corners, or `None` if the pipeline
+/// can't draw that join.
+fn corner(style: &Stroke) -> Option<Corner> {
     match style.join {
-        Join::Round => Some(Ends::Round),
+        Join::Round => Some(Corner::Round),
         Join::Miter if style.miter_limit >= RIGHT_ANGLE_MITER => {
-            Some(Ends::Sharp)
+            Some(Corner::Sharp)
         }
         // A bevel, or a miter past its limit, which Vello draws bevelled.
         Join::Miter | Join::Bevel => None,
@@ -217,7 +229,7 @@ fn packed(color: Color) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use kurbo::{Point, Rect, RoundedRectRadii};
+    use kurbo::{Point, RoundedRectRadii};
 
     use super::*;
 
@@ -240,6 +252,10 @@ mod tests {
         Rect::new(-4.0, -2.0, 4.0, 2.0).to_rounded_rect(radius)
     }
 
+    fn corner_of(instance: Instance) -> u32 {
+        instance.shape >> 8
+    }
+
     #[test]
     fn packs_values_as_vello_does() {
         let spin =
@@ -260,7 +276,7 @@ mod tests {
         // Red halved by the alpha, alpha in the high byte.
         assert_eq!(instance.fill, 0x80_00_00_80);
         assert_eq!(instance.stroke_width, 0.0);
-        assert_eq!(instance.shape, Kind::Rect as u32);
+        assert_eq!(instance.shape, Kind::Box as u32);
     }
 
     #[test]
@@ -279,19 +295,61 @@ mod tests {
         let clipped = Stroke::new(1.0)
             .with_join(Join::Miter)
             .with_miter_limit(1.2);
-        let shape_of = |stroke: &Stroke, radius| {
+        let corner = |stroke: &Stroke, radius| {
             Instance::rect(id, &rect(radius), stroked(stroke))
-                .map(|instance| instance.shape)
+                .map(corner_of)
         };
-        assert_eq!(shape_of(&miter, 0.0), Some(Kind::Rect as u32));
-        assert_eq!(
-            shape_of(&round, 0.0),
-            Some(Kind::Rect as u32 | (Ends::Round as u32) << 8)
-        );
-        assert_eq!(shape_of(&bevel, 0.0), None);
-        assert_eq!(shape_of(&clipped, 0.0), None);
+        assert_eq!(corner(&miter, 0.0), Some(Corner::Sharp as u32));
+        assert_eq!(corner(&round, 0.0), Some(Corner::Round as u32));
+        assert_eq!(corner(&bevel, 0.0), None);
+        assert_eq!(corner(&clipped, 0.0), None);
         // Rounded corners hide the join, so any join draws.
-        assert_eq!(shape_of(&bevel, 1.0), Some(Kind::Rect as u32));
+        assert_eq!(corner(&bevel, 1.0), Some(Corner::Sharp as u32));
+    }
+
+    #[test]
+    fn a_circle_is_a_square_with_corners_of_its_radius() {
+        let circle = Circle::new(Point::new(5.0, 6.0), 3.0);
+        let instance =
+            Instance::circle(Affine::IDENTITY, &circle, FILLED)
+                .expect("drawable");
+        assert_eq!(instance.geometry, [2.0, 3.0, 8.0, 9.0]);
+        assert_eq!(instance.radius, 3.0);
+    }
+
+    #[test]
+    fn a_segment_is_a_box_along_it() {
+        let line = Line::new((10.0, 20.0), (10.0, 30.0));
+        let white = |style| StrokePaint {
+            style,
+            color: Color::WHITE,
+        };
+        let butt = Stroke::new(2.0).with_caps(Cap::Butt);
+        let square = Stroke::new(2.0).with_caps(Cap::Square);
+        let round = Stroke::new(2.0).with_caps(Cap::Round);
+        let of = |style| {
+            Instance::segment(Affine::IDENTITY, &line, white(style))
+                .expect("drawable")
+        };
+        // Pointing down: x runs along +y from (10, 20).
+        assert_eq!(
+            of(&butt).transform,
+            [0.0, 1.0, -1.0, 0.0, 10.0, 20.0]
+        );
+        assert_eq!(of(&butt).geometry, [0.0, -1.0, 10.0, 1.0]);
+        assert_eq!(of(&square).geometry, [-1.0, -1.0, 11.0, 1.0]);
+        assert_eq!(of(&round).radius, 1.0);
+        // Filled with the stroke's colour, with no stroke of its own.
+        assert_eq!(of(&butt).fill, packed(Color::WHITE));
+        assert_eq!(of(&butt).stroke_width, 0.0);
+
+        let mixed = Stroke::new(1.0)
+            .with_start_cap(Cap::Round)
+            .with_end_cap(Cap::Butt);
+        assert!(
+            Instance::segment(Affine::IDENTITY, &line, white(&mixed))
+                .is_none()
+        );
     }
 
     #[test]
@@ -306,38 +364,20 @@ mod tests {
             )
             .is_none()
         );
+        let line = Line::new((0.0, 0.0), (5.0, 0.0));
+        let white = StrokePaint {
+            style: &dashed,
+            color: Color::WHITE,
+        };
+        assert!(
+            Instance::segment(Affine::IDENTITY, &line, white)
+                .is_none()
+        );
         let flat = Affine::scale_non_uniform(1.0, 0.0);
         assert!(Instance::circle(flat, &circle, FILLED).is_none());
         assert!(
             Instance::circle(Affine::IDENTITY, &circle, FILLED)
                 .is_some()
-        );
-    }
-
-    #[test]
-    fn segments_need_matching_caps() {
-        let line = Line::new((0.0, 0.0), (5.0, 0.0));
-        let white = |style| StrokePaint {
-            style,
-            color: Color::WHITE,
-        };
-        let square = Stroke::new(1.0).with_caps(Cap::Square);
-        let instance = Instance::segment(
-            Affine::IDENTITY,
-            &line,
-            white(&square),
-        )
-        .expect("drawable");
-        assert_eq!(
-            instance.shape,
-            Kind::Segment as u32 | (Ends::Square as u32) << 8
-        );
-        let mixed = Stroke::new(1.0)
-            .with_start_cap(Cap::Round)
-            .with_end_cap(Cap::Butt);
-        assert!(
-            Instance::segment(Affine::IDENTITY, &line, white(&mixed))
-                .is_none()
         );
     }
 }

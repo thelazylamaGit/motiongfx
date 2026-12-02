@@ -253,7 +253,14 @@ Vello's straight alpha and our premultiplied blending agree only there.
 The shader is composed from kind descriptors (`kind.rs`): a shared prelude
 plus each kind's `quad_<name>` (the parallelogram covering it, grown by an
 edge band) and `coverage_<name>`, and a generated dispatch on the kind
-tag. naga validates the composed WGSL in tests, without a GPU, including
+tag. Today there is one kind, a rounded box, as GPUI's quad is: a circle
+is a square whose corner radius is half its size, and a segment a box
+along it (its position and direction folded into the instance's
+transform on the CPU) filled with the stroke colour, with corners of half
+its width for round caps. Both are exact, and one code path draws every
+simple shape; the kind tag is for genuinely different shapes later.
+Per-kind pipelines (GPUI's other choice) suit kinds whose data or cost
+differ a lot, which is the plan's cost classes. naga validates the composed WGSL in tests, without a GPU, including
 WGSL's uniformity rules.
 
 **Antialiasing.** The fragment shader takes the pixel's footprint in the

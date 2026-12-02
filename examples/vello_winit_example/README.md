@@ -284,6 +284,21 @@ MGFX_FINGERPRINTS=<dir> cargo test -p vello_winit_example --examples
 MGFX_CAPTURE=<dir> cargo test -p vello_winit_example --examples
 ```
 
+The preview window draws with Vello by default. To start on the wgpu
+backend, set `MGFX_BACKEND=wgpu`, or press `G` in the window to switch:
+
+```sh
+MGFX_BACKEND=wgpu cargo run -p vello_winit_example --example sorting
+```
+
+In PowerShell, set variables with `$env:` first; they stay set for the
+session (`Remove-Item Env:MGFX_BACKEND` clears one):
+
+```powershell
+$env:MGFX_BACKEND = "wgpu"; cargo run -p vello_winit_example --example sorting
+$env:MGFX_CAPTURE = "<dir>"; cargo test -p vello_winit_example --examples
+```
+
 The existing, more elaborate Lissajous table is also available:
 
 ```sh
