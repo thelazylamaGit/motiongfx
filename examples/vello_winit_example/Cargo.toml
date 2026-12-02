@@ -26,6 +26,9 @@ pollster = { workspace = true }
 criterion = { version = "0.8", features = ["html_reports"] }
 # Fingerprinting vello encodings in the headless checks.
 bytemuck = "1"
+# Capturing frames on the CPU as PNG files in the headless checks.
+scenery_render = { workspace = true, features = ["vello", "cpu"] }
+png = "0.18"
 
 [[bench]]
 name = "sorting"

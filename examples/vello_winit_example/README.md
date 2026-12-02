@@ -274,6 +274,16 @@ To include the shared clock/control tests and all demos:
 cargo test -p vello_winit_example --all-targets
 ```
 
+Each example's headless check can also write what it draws, to compare
+renderers or look at frames without a window or a GPU:
+
+```sh
+# A fingerprint of each frame's Vello encoding at 59 times per example.
+MGFX_FINGERPRINTS=<dir> cargo test -p vello_winit_example --examples
+# Four frames per example drawn on the CPU, as PNG files.
+MGFX_CAPTURE=<dir> cargo test -p vello_winit_example --examples
+```
+
 The existing, more elaborate Lissajous table is also available:
 
 ```sh

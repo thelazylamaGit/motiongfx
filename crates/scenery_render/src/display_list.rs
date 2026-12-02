@@ -380,7 +380,7 @@ impl Sink for DisplayList {
     fn glyphs(
         &mut self,
         run: GlyphRun<'_>,
-        glyphs: impl IntoIterator<Item = Glyph>,
+        glyphs: impl Iterator<Item = Glyph> + Clone,
     ) {
         let font = next_index(&self.fonts);
         self.fonts.push(run.font.clone());
@@ -444,9 +444,9 @@ mod tests {
         fn glyphs(
             &mut self,
             run: GlyphRun<'_>,
-            glyphs: impl IntoIterator<Item = Glyph>,
+            glyphs: impl Iterator<Item = Glyph> + Clone,
         ) {
-            let glyphs: Vec<Glyph> = glyphs.into_iter().collect();
+            let glyphs: Vec<Glyph> = glyphs.collect();
             self.0.push(format!("glyphs {run:?} {glyphs:?}"));
         }
     }

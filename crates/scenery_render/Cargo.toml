@@ -10,10 +10,13 @@ repository.workspace = true
 kurbo = "0.13"
 peniko = { workspace = true, features = ["std"] }
 vello = { workspace = true, optional = true }
+vello_cpu = { version = "0.4", optional = true, default-features = false, features = ["std", "text", "u8_pipeline"] }
 
 [features]
 # Encoding a display list into a `vello::Scene`.
 vello = ["dep:vello"]
+# Drawing a frame on the CPU into a pixel buffer, with vello_cpu.
+cpu = ["dep:vello_cpu"]
 
 [lints]
 workspace = true

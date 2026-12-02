@@ -142,7 +142,7 @@ impl Sink for Recorder<'_> {
     fn glyphs(
         &mut self,
         run: GlyphRun<'_>,
-        glyphs: impl IntoIterator<Item = Glyph>,
+        glyphs: impl Iterator<Item = Glyph> + Clone,
     ) {
         self.scene
             .draw_glyphs(run.font)
@@ -152,7 +152,7 @@ impl Sink for Recorder<'_> {
             .brush(run.brush)
             .draw(
                 Fill::NonZero,
-                glyphs.into_iter().map(|glyph| vello::Glyph {
+                glyphs.map(|glyph| vello::Glyph {
                     id: glyph.id,
                     x: glyph.x,
                     y: glyph.y,

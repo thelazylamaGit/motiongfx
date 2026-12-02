@@ -13,6 +13,10 @@ gets exactly what the painter knows and copies only what it must.
 - `vello::Recorder` (feature `vello`) records each item straight into a
   `vello::Scene`, after whatever the scene already holds, so a host can add
   its own content (controls, overlays) around it.
+- `cpu::Renderer` (feature `cpu`) draws on the CPU with `vello_cpu`: paint
+  into it, then `render` the frame over a background into a premultiplied
+  RGBA8 buffer. No GPU is needed, for headless export, tests and machines
+  without compute shaders.
 - `DisplayList` records a whole frame, one vector per primitive kind plus
   side tables, for backends that need all of it before drawing. `replay`
   sends it to any sink. Clear and refill it each frame; it keeps its

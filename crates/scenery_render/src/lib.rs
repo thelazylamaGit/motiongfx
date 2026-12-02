@@ -2,7 +2,8 @@
 //!
 //! A painter sends a frame's items to a [`Sink`]. Each backend implements
 //! it in its own form: [`vello::Recorder`] (feature `vello`) writes straight
-//! into a `vello::Scene`, and [`DisplayList`] records the frame for
+//! into a `vello::Scene`, [`cpu::Renderer`] (feature `cpu`) draws into a
+//! pixel buffer with no GPU, and [`DisplayList`] records the frame for
 //! backends that need all of it before drawing, and replays it into any
 //! sink. Shapes and transforms are kurbo's `f64` types, passed on exactly
 //! as given. See `docs/render.md` for the design.
@@ -31,6 +32,8 @@
 //! ```
 #![warn(missing_docs)]
 
+#[cfg(feature = "cpu")]
+pub mod cpu;
 mod display_list;
 mod sink;
 #[cfg(test)]

@@ -1,7 +1,7 @@
 # scenery_render: design
 
-Status: phase 7a done (2026-12-02); 7b step 1 (the sink) done
-(2026-12-03), step 2 next. Phase 7 of
+Status: phase 7a done (2026-12-02); 7b steps 1 (the sink) and 1b (the
+CPU backend) done (2026-12-03), step 2 next. Phase 7 of
 [scenery-plan.md](scenery-plan.md).
 
 `scenery_render` describes what a 2D frame draws and draws it. It replaced
@@ -121,8 +121,8 @@ softbuffer presenter for a CPU preview if one is needed.
 
 ```
 Painter ──paint──▶ impl Sink ─┬─ vello::Recorder → vello::Scene    Vello only, no copy
-                              ├─ DisplayList     → gpu::Renderer   instanced + Vello
-                              └─ cpu::Recorder   → vello_cpu       no GPU (later)
+                              ├─ DisplayList     → gpu::Renderer   instanced + Vello (step 2)
+                              └─ cpu::Renderer   → RGBA pixels     vello_cpu, no GPU
 ```
 
 - `Sink` takes kurbo's shape types (`RoundedRect`, `Circle`, `Line`,
@@ -144,8 +144,17 @@ Painter ──paint──▶ impl Sink ─┬─ vello::Recorder → vello::Scen
    `vello::Scene`, which removes 7a's copy. Checked by the fingerprints,
    a test that painting into a list and replaying it equals recording
    directly, and an instruction-count A/B against the old renderer.
-   1b: a `vello_cpu` recorder, which also gives the capture harness
-   snapshots without a GPU.
+   1b: `cpu::Renderer` (feature `cpu`), a sink that draws with
+   `vello_cpu` into an RGBA buffer, with no GPU. It builds rectangles,
+   circles and segments into one reused path (Vello's 0.1 tolerance),
+   uses `vello_cpu`'s rectangle fast path for sharp rectangles, and turns
+   glyph hinting off to match Vello. Compared with AnyRender's
+   `vello_cpu` backend, the same shape: it allocates a path per shape and
+   adds a glyph atlas cache for unrotated text, and pixel-grid glyph
+   snapping, which would make moving text jitter. The atlas cache is
+   worth measuring later. The examples' headless checks write CPU frames
+   as PNG files with `MGFX_CAPTURE=<dir>`; they were looked at and match
+   what each example should show.
 
    Result: the fingerprints match the original renderer's (708 frames),
    the replay tests pass, and the Vello path costs what the original did

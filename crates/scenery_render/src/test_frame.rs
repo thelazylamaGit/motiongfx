@@ -15,10 +15,10 @@ use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
 pub enum Glyphs {
     With,
     #[cfg_attr(
-        not(feature = "vello"),
+        not(any(feature = "vello", feature = "cpu")),
         expect(
             dead_code,
-            reason = "only the Vello tests leave glyphs out"
+            reason = "only backend tests leave glyphs out"
         )
     )]
     Without,
@@ -100,7 +100,8 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
                     x: 11.5,
                     y: 0.0,
                 },
-            ],
+            ]
+            .into_iter(),
         );
     }
 }

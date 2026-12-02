@@ -60,7 +60,7 @@ pub trait Sink {
     fn glyphs(
         &mut self,
         run: GlyphRun<'_>,
-        glyphs: impl IntoIterator<Item = Glyph>,
+        glyphs: impl Iterator<Item = Glyph> + Clone,
     );
 }
 
