@@ -92,10 +92,11 @@ plus
   written from a compute pass (`STORAGE_BINDING`);
 - `SurfaceInvalidator` (zgui PR #56), which the clock uses to have the
   preview drawn again when the time changes, and only then;
-- `SurfaceRenderCx::render_vello`, which draws the preview with the Vello
-  renderer zgui already keeps for its device instead of a second one:
-  Vello's shaders compile once, in parallel, and its fixed GPU buffers are
-  held once;
+- `SurfaceRenderCx::with_vello` (and `render_vello` built on it), which
+  lends the Vello renderer zgui already keeps for its device instead of a
+  second one: Vello's shaders compile once, in parallel, and its fixed GPU
+  buffers are held once. The preview draws with `scenery_render_wgpu`,
+  simple shapes instanced and the rest through that renderer;
 - a timer that keeps frames coming while Windows runs its modal move and
   size loops (holding a caption button still pauses drawing);
 - Vulkan before DX12 on Windows, because wgpu's DX12 backend compiles

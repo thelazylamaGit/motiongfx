@@ -14,7 +14,9 @@ audio = ["vello_winit_motiongfx/audio"]
 
 [dependencies]
 motiongfx_2d = { workspace = true }
-scenery_render_vello = { workspace = true }
+scenery_render = { workspace = true }
+# Draws the preview: simple shapes instanced, the rest with zgui's Vello renderer.
+scenery_render_wgpu = { workspace = true }
 # The playback clock and audio sync the winit preview uses.
 vello_winit_motiongfx = { workspace = true }
 vello = { workspace = true }

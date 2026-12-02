@@ -6813,7 +6813,8 @@ name = "zgui_editor"
 version = "0.5.0"
 dependencies = [
  "motiongfx_2d",
- "scenery_render_vello",
+ "scenery_render",
+ "scenery_render_wgpu",
  "vello",
  "vello_winit_motiongfx",
  "zgui",

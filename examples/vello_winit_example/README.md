@@ -291,8 +291,8 @@ session (`Remove-Item Env:MGFX_CAPTURE` clears it):
 $env:MGFX_CAPTURE = "<dir>"; cargo test -p vello_winit_example --examples
 ```
 
-The preview window draws with Vello by default; an example chooses the
-wgpu backend in code with `Window::backend(Backend::Wgpu)`.
+The preview window draws with the wgpu backend by default; an example
+chooses Vello alone in code with `Window::backend(Backend::Vello)`.
 
 The existing, more elaborate Lissajous table is also available:
 

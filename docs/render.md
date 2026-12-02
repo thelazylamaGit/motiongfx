@@ -30,9 +30,9 @@ in 7b can only come from the new pipelines.
 | `scenery_render` | `Sink` and its paint types, `DisplayList` with its public read API (`items`, `Item::replay`); kurbo and peniko only. `test-util` exposes a frame for backend tests |
 | `scenery_render_vello` | `Recorder`: the sink writing into a `vello::Scene` |
 | `scenery_render_vello_cpu` | `Renderer`: the sink drawing with `vello_cpu` into RGBA pixels |
-| `scenery_render_wgpu` | the instanced backend (in progress) |
+| `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else through a Vello renderer it is lent |
 | `motiongfx_2d` | `Painter`: paints a `Canvas` into any sink, with the caches that needs (visible path ranges, triangle outlines, shaped text) and the font system; `View` |
-| hosts (`vello_winit_motiongfx`, `zgui_editor`) | the GPU side for now: they paint into their `vello::Scene` through a `Recorder`, next to their own content (playback controls, custom demos) |
+| hosts (`vello_winit_motiongfx`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`); the editor lends the renderer zgui's Vello renderer |
 
 The sink and the display list don't depend on Vello, so `motiongfx_2d`
 (portable objects and geometry) depends only on `scenery_render`'s data
@@ -208,8 +208,9 @@ Painter ──paint──▶ impl Sink ─┬─ scenery_render_vello::Recorder 
    anything an item overlaps), so content that doesn't overlap shares a
    run and labels between bars don't split the frame into many Vello
    passes.
-4. **The editor**, lending zgui's Vello renderer (a small fork change: it
-   rasterises only into the surface texture today).
+4. **The editor**, lending zgui's Vello renderer. Done: the fork's
+   `SurfaceRenderCx::with_vello` lends it for a closure (`render_vello` is
+   now built on it), and the preview draws with `scenery_render_wgpu`.
 5. **Measure and decide the default.** CPU instruction counts (WSL) for
    painting plus preparing, against the old renderer's encoding; GPU frame
    time with timestamp queries (Windows, since WSL has no real GPU) on 2k
@@ -293,11 +294,11 @@ overlapping pair keeps paint order.
 
 **Overlay and host.** A frame can carry a Vello scene drawn last, for a
 host's own content such as playback controls. The winit host draws with
-Vello by default; `Window::backend(Backend::Wgpu)`, chosen in code,
-renders into a texture of its own, which both pipelines can draw into,
+the wgpu backend by default (`Window::backend(Backend::Vello)` chooses
+Vello alone, in code). It renders into a texture of its own, which both pipelines can draw into,
 and copies it to the window. The wgpu backend adds no external crates to
-the host (wgpu comes through Vello) and builds in about two seconds. The sorting example ran in a
-window on the wgpu backend without errors; nobody has looked at it yet.
+the host (wgpu comes through Vello) and builds in about two seconds. It was tried in a window, where it
+showed lower GPU use than Vello alone, before it became the default.
 
 Scratch textures stay target-sized for now: sizing them to a run's bounds
 is an optimisation to measure first.

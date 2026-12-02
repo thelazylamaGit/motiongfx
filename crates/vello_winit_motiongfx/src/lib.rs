@@ -106,7 +106,7 @@ impl Window {
         self
     }
 
-    /// Draw with `backend` (Vello by default).
+    /// Draw with `backend` (wgpu by default).
     pub fn backend(mut self, backend: Backend) -> Self {
         self.backend = backend;
         self
@@ -226,10 +226,10 @@ impl VelloDemo for AnimationDemo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Backend {
     /// Everything through Vello.
-    #[default]
     Vello,
     /// Simple shapes with `scenery_render_wgpu`'s instanced pipeline,
     /// everything else through Vello.
+    #[default]
     Wgpu,
 }
 

@@ -1,13 +1,14 @@
-//! The scene preview: a zgui surface the sampled animation is drawn into
-//! with the Vello renderer zgui already keeps for its device.
+//! The scene preview: a zgui surface the sampled animation is drawn into,
+//! simple shapes instanced and the rest with the Vello renderer zgui
+//! already keeps for its device.
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use motiongfx_2d::View;
-use scenery_render_vello::Recorder;
-use vello::Scene;
+use scenery_render::DisplayList;
+use scenery_render_wgpu::{Frame, Renderer, Target};
 use vello::kurbo::Size;
 use zgui::surface::{SurfaceRenderCx, SurfaceRenderer, wgpu};
 
@@ -20,7 +21,10 @@ pub(crate) struct Preview {
     canvas: Size,
     /// The time to show, written by the editor's clock and controls.
     wanted: Rc<Cell<Duration>>,
-    scene: Scene,
+    /// The frame painted for the renderer, kept to reuse its allocations.
+    list: DisplayList,
+    /// Made on the first frame, when the device is known.
+    renderer: Option<Renderer>,
     /// Whether a failure to draw has been reported, so a device that can't
     /// run Vello says so once rather than every frame.
     reported: bool,
@@ -38,7 +42,8 @@ impl Preview {
             painter,
             canvas,
             wanted,
-            scene: Scene::new(),
+            list: DisplayList::new(),
+            renderer: None,
             reported: false,
         }
     }
@@ -51,28 +56,47 @@ impl SurfaceRenderer for Preview {
             f64::from(cx.size.width) / scale,
             f64::from(cx.size.height) / scale,
         );
-        self.scene.reset();
+        self.list.clear();
         self.animation.sample(self.wanted.get());
         let view = View {
             viewport,
             canvas: self.canvas,
             scale_factor: scale,
         };
-        self.painter.paint(
-            &self.animation,
-            view,
-            &mut Recorder::new(&mut self.scene),
-        );
-        if let Err(error) =
-            cx.render_vello(&self.scene, *self.animation.background())
-            && !std::mem::replace(&mut self.reported, true)
-        {
+        self.painter.paint(&self.animation, view, &mut self.list);
+        let renderer = self
+            .renderer
+            .get_or_insert_with(|| Renderer::new(cx.device));
+        let drawn = cx.with_vello(|vello| {
+            renderer.render(
+                cx.device,
+                cx.queue,
+                vello,
+                Frame {
+                    list: &self.list,
+                    background: *self.animation.background(),
+                    overlay: None,
+                },
+                Target {
+                    view: cx.view,
+                    width: cx.size.width,
+                    height: cx.size.height,
+                },
+            )
+        });
+        let error = match drawn {
+            Ok(Ok(())) => return,
+            Ok(Err(error)) => error.to_string(),
+            Err(error) => error.to_string(),
+        };
+        if !std::mem::replace(&mut self.reported, true) {
             eprintln!("the preview can't be drawn: {error}");
         }
     }
 
     fn usage(&self) -> wgpu::TextureUsages {
-        // Vello's compute pass writes the texture directly.
+        // Vello's compute passes write the texture directly; zgui already
+        // gives it the render-attachment usage the shape pass draws with.
         wgpu::TextureUsages::STORAGE_BINDING
     }
 }

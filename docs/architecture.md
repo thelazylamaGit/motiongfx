@@ -191,9 +191,10 @@ compiler every Windows machine has; DXC is much faster but is a separate
 
 - both hosts let Vello compile its pipelines on several threads
   (`num_init_threads: None`, Vello's default);
-- the editor draws its preview through `SurfaceRenderCx::render_vello`, which
-  uses the Vello renderer zgui keeps for each device rather than a second
-  one, so Vello compiles once per device and its fixed buffers exist once;
+- the editor draws its preview with `scenery_render_wgpu`, borrowing the
+  Vello renderer zgui keeps for each device (`SurfaceRenderCx::with_vello`)
+  rather than making a second one, so Vello compiles once per device and
+  its fixed buffers exist once;
 - the zgui fork tries Vulkan before DX12 on Windows.
 
 The editor's remaining DX12 time before the first frame, about 2 s, is

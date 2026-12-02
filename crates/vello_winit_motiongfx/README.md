@@ -8,8 +8,9 @@ frame's `vello::Scene` with a `motiongfx_2d::Painter` through
 fonts through `Window::painter`.
 
 Two backends draw the preview, chosen in code with `Window::backend`.
-Vello (the default) draws everything; `Backend::Wgpu` draws simple shapes
-with `scenery_render_wgpu`'s instanced pipeline and the rest through Vello.
+`Backend::Wgpu` (the default) draws simple shapes with
+`scenery_render_wgpu`'s instanced pipeline and the rest through Vello;
+`Backend::Vello` draws everything with Vello.
 Both come through the Vello dependency the host already has, so neither
 adds to an example's compile time beyond its own small crate. A custom
 `VelloDemo` takes part by painting into a display list in `paint_list`;
