@@ -302,6 +302,11 @@ impl DisplayList {
         self.order.iter().map(|entry| self.item(*entry))
     }
 
+    /// The item at `index` of the paint order, or `None` past the end.
+    pub fn get(&self, index: usize) -> Option<Item<'_>> {
+        self.order.get(index).map(|entry| self.item(*entry))
+    }
+
     /// The items at `range` of the paint order.
     ///
     /// # Panics

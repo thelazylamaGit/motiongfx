@@ -5007,7 +5007,9 @@ dependencies = [
  "motiongfx_2d",
  "motiongfx_audio",
  "pollster",
+ "scenery_render",
  "scenery_render_vello",
+ "scenery_render_wgpu",
  "vello",
  "winit",
 ]

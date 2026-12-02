@@ -1,8 +1,8 @@
 # scenery_render: design
 
 Status: phase 7a done (2026-12-02); 7b steps 1 (the sink), 1b (the CPU
-backend), 2a (the plan) and the core of 2b (the GPU side) done
-(2026-12-03); overlap ordering and bounds-sized scratch textures next. Phase 7 of
+backend), 2a (the plan) and 2b (the GPU side, overlap ordering, the
+winit host) done (2026-12-03); measurement (step 5) next. Phase 7 of
 [scenery-plan.md](scenery-plan.md).
 
 `scenery_render` describes what a 2D frame draws and draws it. It replaced
@@ -269,6 +269,28 @@ rounded corners, round caps and joins) ramp over the pixel's span along
 each edge's own normal, which also handles non-uniform scale. Measuring
 that span as the pixel square's projection onto the normal instead
 matched Vello worse on every shape tried.
+
+**Order by overlap.** Each item has a conservative screen box (its
+bounds plus stroke and miter reach; glyph runs their origins plus two
+ems), and items off the frame are skipped. A coarse grid (32 px cells)
+records the highest layer each pipeline has drawn per cell; an item goes
+one layer past any earlier item of the other pipeline it overlaps, and no
+earlier than any of its own. Items in a layer then never overlap across
+pipelines, so each layer draws its Vello content and then its shapes, and
+Vello content at layer 0 (anything not over a shape) is drawn straight
+into the target with no scratch texture or composite. Cells only make the
+test more conservative, never wrong; a randomised test checks that every
+overlapping pair keeps paint order.
+
+**Overlay and host.** A frame can carry a Vello scene drawn last, for a
+host's own content such as playback controls. The winit host draws with
+Vello by default; `Backend::Wgpu` (or `MGFX_BACKEND=wgpu`, or `G` to
+switch live) renders into a texture of its own, which both pipelines can
+draw into, and copies it to the window. The sorting example ran in a
+window on the wgpu backend without errors; nobody has looked at it yet.
+
+Scratch textures stay target-sized for now: sizing them to a run's bounds
+is an optimisation to measure first, in step 5.
 
 **Against Vello** (`tests/against_vello.rs`, this machine's GPU, 320×200):
 every kind and option, alone and under and over Vello content, differs

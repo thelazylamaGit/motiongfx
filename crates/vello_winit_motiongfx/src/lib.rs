@@ -19,6 +19,7 @@
 //! and run it with [`VelloWinitApp`].
 #![warn(missing_docs)]
 use motiongfx_2d::View;
+use scenery_render::DisplayList;
 use scenery_render_vello::Recorder;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,8 +32,9 @@ use vello::{
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::WindowEvent;
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::Window as WinitWindow;
 
 #[cfg(feature = "audio")]
@@ -50,6 +52,7 @@ pub struct Window {
     title: &'static str,
     canvas: Size,
     playback_mode: PlaybackMode,
+    backend: Backend,
     painter: motiongfx_2d::Painter,
     #[cfg(feature = "audio")]
     audio: bool,
@@ -80,6 +83,7 @@ impl Window {
             title,
             canvas,
             playback_mode: PlaybackMode::Once,
+            backend: Backend::from_env(),
             painter: motiongfx_2d::Painter::default(),
             #[cfg(feature = "audio")]
             audio: false,
@@ -100,6 +104,14 @@ impl Window {
     /// Play once (the default), loop, ping-pong, or loop after an intro.
     pub fn playback_mode(mut self, mode: PlaybackMode) -> Self {
         self.playback_mode = mode;
+        self
+    }
+
+    /// Draw with `backend` to begin with: by default Vello, or the
+    /// `MGFX_BACKEND` environment variable's choice (`vello` or `wgpu`).
+    /// `G` switches between backends while the window is open.
+    pub fn backend(mut self, backend: Backend) -> Self {
+        self.backend = backend;
         self
     }
 
@@ -143,6 +155,7 @@ impl Window {
             viewport: self.canvas,
             playback_mode: self.playback_mode,
         });
+        app.backend = self.backend;
         #[cfg(feature = "audio")]
         {
             app.audio = audio;
@@ -195,6 +208,56 @@ impl VelloDemo for AnimationDemo {
             &mut Recorder::new(scene),
         );
     }
+    fn paint_list(
+        &mut self,
+        list: &mut DisplayList,
+        dpi: f64,
+        playback: PlaybackState,
+    ) -> bool {
+        self.animation.sample(playback.time);
+        let view = View {
+            viewport: self.viewport,
+            canvas: self.canvas,
+            scale_factor: dpi,
+        };
+        self.painter.paint(&self.animation, view, list);
+        true
+    }
+}
+
+/// Which renderer draws the preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Backend {
+    /// Everything through Vello.
+    #[default]
+    Vello,
+    /// Simple shapes with `scenery_render_wgpu`'s instanced pipeline,
+    /// everything else through Vello.
+    Wgpu,
+}
+
+impl Backend {
+    /// The `MGFX_BACKEND` environment variable's choice, else Vello.
+    fn from_env() -> Self {
+        match std::env::var("MGFX_BACKEND").as_deref() {
+            Ok("wgpu") => Backend::Wgpu,
+            _ => Backend::Vello,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Backend::Vello => "Vello",
+            Backend::Wgpu => "wgpu",
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Backend::Vello => Backend::Wgpu,
+            Backend::Wgpu => Backend::Vello,
+        }
+    }
 }
 
 /// Custom content for the preview window, drawn directly with Vello from
@@ -241,6 +304,19 @@ pub trait VelloDemo {
     ) -> bool {
         false
     }
+
+    /// Paint the frame for `playback.time` into `list` (already cleared),
+    /// for the wgpu backend, and return `true`. The default paints nothing
+    /// and returns `false`; such a demo is drawn by `rebuild_scene` alone
+    /// with either backend.
+    fn paint_list(
+        &mut self,
+        _list: &mut DisplayList,
+        _scale_factor: f64,
+        _playback: PlaybackState,
+    ) -> bool {
+        false
+    }
 }
 
 /// The preview application: runs a [`VelloDemo`] in a window with
@@ -256,6 +332,12 @@ pub struct VelloWinitApp<'s, D: VelloDemo> {
     pub scene: Scene,
     /// The content being shown.
     pub demo: D,
+    /// Which renderer draws the frames.
+    pub backend: Backend,
+    /// The wgpu backend's state, made when it first draws.
+    shapes: Option<WgpuState>,
+    /// The frame's display list, for the wgpu backend.
+    frame_list: DisplayList,
     controls: PlaybackControls,
     last_frame: Instant,
     /// Hidden behind other windows. Not every platform reports this.
@@ -263,6 +345,58 @@ pub struct VelloWinitApp<'s, D: VelloDemo> {
     /// The scene's sound, driven by the clock; see [`Window::audio`].
     #[cfg(feature = "audio")]
     audio: Option<audio::AudioSync>,
+}
+
+/// The wgpu backend's renderer, and the texture it draws into before the
+/// frame is copied to the window: both the shape pipeline and Vello draw
+/// into it, which the surface's own target doesn't allow.
+struct WgpuState {
+    renderer: scenery_render_wgpu::Renderer,
+    target: Option<(wgpu::Texture, wgpu::TextureView)>,
+}
+
+impl WgpuState {
+    fn new(device: &wgpu::Device) -> Self {
+        Self {
+            renderer: scenery_render_wgpu::Renderer::new(device),
+            target: None,
+        }
+    }
+
+    /// Makes or remakes the target at `width` × `height`.
+    fn fit_target(
+        &mut self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) {
+        let fits =
+            self.target.as_ref().is_some_and(|(texture, _)| {
+                texture.width() == width && texture.height() == height
+            });
+        if fits {
+            return;
+        }
+        let texture =
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("preview frame"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: scenery_render_wgpu::TARGET_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+        let view = texture.create_view(&Default::default());
+        self.target = Some((texture, view));
+    }
 }
 
 /// Whether the app has a window to draw to.
@@ -288,12 +422,24 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             state: RenderState::Suspended(None),
             scene: Scene::new(),
             demo,
+            backend: Backend::default(),
+            shapes: None,
+            frame_list: DisplayList::new(),
             controls,
             last_frame: Instant::now(),
             occluded: false,
             #[cfg(feature = "audio")]
             audio: None,
         }
+    }
+
+    /// The window title: the demo's, with the backend drawing it.
+    fn title(&self) -> String {
+        format!(
+            "{} ({})",
+            self.demo.window_title(),
+            self.backend.name()
+        )
     }
 
     fn request_redraw(&self) {
@@ -355,11 +501,23 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             );
         }
 
-        self.demo.rebuild_scene(
-            &mut self.scene,
-            scale_factor,
-            self.controls.clock.state(),
-        );
+        let playback = self.controls.clock.state();
+        self.frame_list.clear();
+        // The wgpu backend draws a demo's display list, when it paints one,
+        // under the demo's Vello drawing; otherwise everything is Vello.
+        let listed = self.backend == Backend::Wgpu
+            && self.demo.paint_list(
+                &mut self.frame_list,
+                scale_factor,
+                playback,
+            );
+        if !listed {
+            self.demo.rebuild_scene(
+                &mut self.scene,
+                scale_factor,
+                playback,
+            );
+        }
         self.controls.draw(
             &mut self.scene,
             scale_factor,
@@ -396,38 +554,75 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             _ => return,
         };
 
-        self.renderer
-            .as_mut()
-            .expect("the renderer is created when the window resumes")
-            .render_to_texture(
-                &dev.device,
-                &dev.queue,
-                &self.scene,
-                &surface.target_view,
-                &RenderParams {
-                    base_color: self.demo.background(),
-                    width: surface.config.width,
-                    height: surface.config.height,
-                    antialiasing_method: AaConfig::Area,
-                },
-            )
-            .unwrap_or_else(|error| {
-                panic!("rendering failed: {error}")
-            });
+        let (width, height) =
+            (surface.config.width, surface.config.height);
+        let background = self.demo.background();
+        let vello = self.renderer.as_mut().expect(
+            "the renderer is created when the window resumes",
+        );
+        let drawn = match self.backend {
+            Backend::Vello => {
+                vello
+                    .render_to_texture(
+                        &dev.device,
+                        &dev.queue,
+                        &self.scene,
+                        &surface.target_view,
+                        &RenderParams {
+                            base_color: background,
+                            width,
+                            height,
+                            antialiasing_method: AaConfig::Area,
+                        },
+                    )
+                    .unwrap_or_else(|error| {
+                        panic!("rendering failed: {error}")
+                    });
+                &surface.target_view
+            }
+            Backend::Wgpu => {
+                let shapes = self.shapes.get_or_insert_with(|| {
+                    WgpuState::new(&dev.device)
+                });
+                shapes.fit_target(&dev.device, width, height);
+                let WgpuState { renderer, target } = shapes;
+                let (_, view) = target
+                    .as_ref()
+                    .expect("fitted to the surface above");
+                renderer
+                    .render(
+                        &dev.device,
+                        &dev.queue,
+                        vello,
+                        scenery_render_wgpu::Frame {
+                            list: &self.frame_list,
+                            background,
+                            overlay: Some(&self.scene),
+                        },
+                        scenery_render_wgpu::Target {
+                            view,
+                            width,
+                            height,
+                        },
+                    )
+                    .unwrap_or_else(|error| {
+                        panic!("rendering failed: {error}")
+                    });
+                view
+            }
+        };
 
         let mut enc = dev.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor { label: None },
         );
-
         surface.blitter.copy(
             &dev.device,
             &mut enc,
-            &surface.target_view,
+            drawn,
             &texture
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
         );
-
         dev.queue.submit([enc.finish()]);
         dev.queue.present(texture);
     }
@@ -462,7 +657,7 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
                     w,
                     h + PlaybackControls::HEIGHT,
                 ))
-                .with_title(self.demo.window_title());
+                .with_title(self.title());
             Arc::new(event_loop.create_window(attr).unwrap_or_else(
                 |error| {
                     panic!("could not create the window: {error}")
@@ -547,6 +742,18 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
         self.tick_playback();
         let before = self.controls.clock.state();
         let mut redraw = false;
+        if let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && key.state == ElementState::Pressed
+            && !key.repeat
+            && key.physical_key == PhysicalKey::Code(KeyCode::KeyG)
+        {
+            self.backend = self.backend.other();
+            if let RenderState::Active { window, .. } = &self.state {
+                window.set_title(&self.title());
+            }
+            self.request_redraw();
+            return;
+        }
         if let RenderState::Active { window, .. } = &self.state {
             let scale = window.scale_factor();
             let size = window.inner_size();

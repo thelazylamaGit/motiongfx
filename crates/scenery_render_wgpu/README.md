@@ -2,8 +2,8 @@
 
 Draws a [`scenery_render`](../scenery_render/README.md) display list with
 one instanced wgpu pipeline for simple shapes, and Vello for everything
-else. In progress: it draws and matches Vello closely; overlap ordering,
-bounds-sized scratch textures and host integration come next. See
+else. It draws and matches Vello closely; whether it becomes the default
+is decided by measurement. See
 [the design](../../docs/render.md).
 
 Each frame is split into runs in paint order. Rectangles with one corner
@@ -11,8 +11,11 @@ radius, circles and segments that the shape pipeline can draw exactly
 become 60-byte instances (transform, geometry, colours packed as Vello
 packs them), one instanced draw per run. Dashed outlines, bevelled
 corners, paths, text and anything else go to a Vello renderer the caller
-lends: straight into the target when nothing lies under it, otherwise into
-a scratch texture composited in order.
+lends. Items are ordered by what they overlap, so Vello content that isn't
+over a shape is drawn first, straight into the target, and only content
+over shapes goes through a scratch texture composited in order. Items off
+the frame are skipped, and a frame can carry a Vello overlay drawn last
+(a host's controls).
 
 `Renderer::render(device, queue, vello, frame, target)` draws into an
 `Rgba8Unorm` texture (`TARGET_FORMAT`) with `RENDER_ATTACHMENT` and

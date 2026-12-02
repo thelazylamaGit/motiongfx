@@ -5,7 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use kurbo::{Affine, Cap, Circle, Join, Line, RoundedRect, Stroke};
 use peniko::Color;
 
-use scenery_render::{Paint, StrokePaint};
+use scenery_render::{Item, Paint, StrokePaint};
 
 /// One shape, uploaded as-is to the shape pipeline's instance buffer.
 ///
@@ -13,7 +13,7 @@ use scenery_render::{Paint, StrokePaint};
 /// coefficients, premultiplied RGBA8 colours), so the two paths start from
 /// the same numbers.
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Pod, Zeroable)]
 pub(crate) struct Instance {
     /// The affine from the shape's space to the target's pixels, as
     /// kurbo's coefficients `[a, b, c, d, e, f]`.
@@ -65,6 +65,30 @@ pub(crate) enum Ends {
 const RIGHT_ANGLE_MITER: f64 = std::f64::consts::SQRT_2;
 
 impl Instance {
+    /// `item` as an instance, or `None` if the shape pipeline can't draw it
+    /// exactly, so it goes to Vello.
+    pub fn of(item: &Item<'_>) -> Option<Self> {
+        match *item {
+            Item::Rect {
+                transform,
+                shape,
+                paint,
+            } => Self::rect(transform, shape, paint),
+            Item::Circle {
+                transform,
+                shape,
+                paint,
+            } => Self::circle(transform, shape, paint),
+            Item::Segment {
+                transform,
+                shape,
+                stroke,
+            } => Self::segment(transform, shape, stroke),
+            // Outlines, paths, glyphs and any later kind.
+            _ => None,
+        }
+    }
+
     /// `shape` as an instance, or `None` if the pipeline can't draw it
     /// exactly: corners of different radii, a dashed outline, or a sharp
     /// corner joined other than mitered or rounded.

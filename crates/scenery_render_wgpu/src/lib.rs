@@ -29,6 +29,7 @@
 //!     Frame {
 //!         list,
 //!         background: Color::BLACK,
+//!         overlay: None,
 //!     },
 //!     Target {
 //!         view,
@@ -41,8 +42,10 @@
 //! ```
 #![warn(missing_docs)]
 
+mod bounds;
 mod instance;
 mod kind;
+mod layers;
 mod pipeline;
 mod plan;
 mod renderer;

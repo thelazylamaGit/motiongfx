@@ -5,7 +5,15 @@ Reusable native window/GPU host extracted from `vello_winit_example`.
 the window, samples the shared `motiongfx_2d::CompiledScene`, paints it into a
 frame's `vello::Scene` with a `motiongfx_2d::Painter` through
 `scenery_render_vello::Recorder`. Pass a painter with extra
-fonts through `Window::painter`. Duration comes from
+fonts through `Window::painter`.
+
+Two backends draw the preview. Vello (the default) draws everything;
+`Backend::Wgpu` draws simple shapes with `scenery_render_wgpu`'s instanced
+pipeline and the rest through Vello. Choose with `Window::backend` or the
+`MGFX_BACKEND` environment variable (`vello` or `wgpu`), and press `G` to
+switch while the window is open; the title shows which is drawing. A custom
+`VelloDemo` takes part by painting into a display list in `paint_list`;
+otherwise it is drawn by `rebuild_scene` alone with either backend. Duration comes from
 the track, including waits; the current preview requires a nonzero duration.
 
 The existing play/pause and scrub controls are shared with all examples:

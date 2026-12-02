@@ -135,6 +135,7 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
             Frame {
                 list,
                 background: BACKGROUND,
+                overlay: None,
             },
             Target {
                 view: &view,
@@ -438,4 +439,70 @@ fn each_shape_alone() {
         };
         eprintln!("  {index} {kind}: {:?}", compare(&ours, &theirs));
     }
+}
+
+/// A host's own Vello content, such as playback controls, draws over the
+/// frame.
+#[test]
+fn an_overlay_draws_on_top() {
+    let Some(mut gpu) = gpu() else {
+        eprintln!("overlay: skipped, no GPU adapter");
+        return;
+    };
+    let mut list = DisplayList::new();
+    shapes(&mut list);
+    let mut overlay = vello::Scene::new();
+    let bar = Stroke::new(6.0);
+    scenery_render_vello::Recorder::new(&mut overlay).segment(
+        Affine::IDENTITY,
+        Line::new((0.0, 100.0), (320.0, 100.0)),
+        StrokePaint {
+            style: &bar,
+            color: Color::from_rgba8(255, 255, 255, 200),
+        },
+    );
+
+    let ours = target(&gpu.device);
+    let view = ours.create_view(&Default::default());
+    Renderer::new(&gpu.device)
+        .render(
+            &gpu.device,
+            &gpu.queue,
+            &mut gpu.vello,
+            Frame {
+                list: &list,
+                background: BACKGROUND,
+                overlay: Some(&overlay),
+            },
+            Target {
+                view: &view,
+                width: WIDTH,
+                height: HEIGHT,
+            },
+        )
+        .expect("the wgpu backend draws");
+
+    let theirs = target(&gpu.device);
+    let mut scene = vello::Scene::new();
+    list.replay(&mut scenery_render_vello::Recorder::new(&mut scene));
+    scene.append(&overlay, None);
+    gpu.vello
+        .render_to_texture(
+            &gpu.device,
+            &gpu.queue,
+            &scene,
+            &theirs.create_view(&Default::default()),
+            &vello::RenderParams {
+                base_color: BACKGROUND,
+                width: WIDTH,
+                height: HEIGHT,
+                antialiasing_method: vello::AaConfig::Area,
+            },
+        )
+        .expect("vello draws");
+    let difference =
+        compare(&read(&gpu, &ours), &read(&gpu, &theirs));
+    eprintln!("overlay: {difference:?}");
+    assert_eq!(difference.wrong, 0, "{difference:?}");
+    assert!(difference.mean < 1.0, "{difference:?}");
 }

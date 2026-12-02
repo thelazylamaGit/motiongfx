@@ -16,7 +16,7 @@ use crate::pipeline::{
 use crate::plan::{Plan, Run};
 
 /// What one frame draws.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Frame<'a> {
     /// The frame's content.
     pub list: &'a DisplayList,
@@ -24,6 +24,19 @@ pub struct Frame<'a> {
     /// Vello stores straight alpha and the shape pipeline blends
     /// premultiplied, which agree only where the target is opaque.
     pub background: Color,
+    /// Drawn on top of `list` by Vello: content a host records with Vello
+    /// directly, such as playback controls.
+    pub overlay: Option<&'a vello::Scene>,
+}
+
+impl fmt::Debug for Frame<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Frame")
+            .field("list", self.list)
+            .field("background", &self.background)
+            .field("overlay", &self.overlay.is_some())
+            .finish()
+    }
 }
 
 /// Where a frame is drawn: an `Rgba8Unorm` texture ([`TARGET_FORMAT`])
@@ -130,7 +143,7 @@ impl Renderer {
         frame: Frame<'_>,
         target: Target<'_>,
     ) -> Result<(), Error> {
-        self.plan.rebuild(frame.list);
+        self.plan.rebuild(frame.list, target.width, target.height);
         self.upload(device, queue, target);
         // Separate fields, so the plan can be read while the scratch
         // texture and the scene are written.
@@ -142,87 +155,39 @@ impl Renderer {
             scratch,
             scene,
         } = self;
-
-        let mut encoder =
-            device.create_command_encoder(&Default::default());
-        let mut cleared = false;
+        let mut draw =
+            Drawing::new(device, queue, target, frame.background);
         for run in plan.runs() {
             match run {
                 Run::Shapes(range) => {
-                    let load = if cleared {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(wgpu_color(
-                            frame.background,
-                        ))
-                    };
-                    let mut pass =
-                        render_pass(&mut encoder, target.view, load);
-                    pass.set_pipeline(&shapes.pipeline);
-                    pass.set_bind_group(0, &shapes.frame_group, &[]);
                     let instances = instances.as_ref().expect(
                         "instances were uploaded for this plan",
                     );
-                    pass.set_vertex_buffer(0, instances.slice(..));
-                    pass.draw(0..4, range.clone());
+                    draw.shapes(shapes, instances, range.clone());
                 }
                 Run::Vector(range) => {
                     scene.reset();
                     let mut recorder = Recorder::new(scene);
-                    for item in frame.list.items_in(range.clone()) {
-                        item.replay(&mut recorder);
+                    for &position in plan.vector_items(range.clone())
+                    {
+                        frame
+                            .list
+                            .get(position as usize)
+                            .expect(
+                                "the plan was made from this list",
+                            )
+                            .replay(&mut recorder);
                     }
-                    // Vello submits its own work, so what's recorded so
-                    // far goes first to keep the paint order.
-                    let recorded = std::mem::replace(
-                        &mut encoder,
-                        device.create_command_encoder(
-                            &Default::default(),
-                        ),
-                    );
-                    queue.submit([recorded.finish()]);
-                    if cleared {
-                        let scratch = scratch_for(
-                            scratch, composite, device, target,
-                        );
-                        vello.render_to_texture(
-                            device,
-                            queue,
-                            scene,
-                            &scratch.view,
-                            &vello_params(Color::TRANSPARENT, target),
-                        )?;
-                        let mut pass = render_pass(
-                            &mut encoder,
-                            target.view,
-                            wgpu::LoadOp::Load,
-                        );
-                        pass.set_pipeline(&composite.pipeline);
-                        pass.set_bind_group(0, &scratch.group, &[]);
-                        pass.draw(0..3, 0..1);
-                    } else {
-                        // Nothing is under the first run, so Vello draws
-                        // it straight into the target over the background.
-                        vello.render_to_texture(
-                            device,
-                            queue,
-                            scene,
-                            target.view,
-                            &vello_params(frame.background, target),
-                        )?;
-                    }
+                    draw.vello(vello, scene, scratch, composite)?;
                 }
             }
-            cleared = true;
         }
-        if !cleared {
-            render_pass(
-                &mut encoder,
-                target.view,
-                wgpu::LoadOp::Clear(wgpu_color(frame.background)),
-            );
+        if let Some(overlay) = frame.overlay
+            && !overlay.encoding().is_empty()
+        {
+            draw.vello(vello, overlay, scratch, composite)?;
         }
-        queue.submit([encoder.finish()]);
+        draw.finish();
         Ok(())
     }
 
@@ -266,6 +231,118 @@ impl Renderer {
         }
         let buffer = self.instances.as_ref().expect("just made");
         queue.write_buffer(buffer, 0, bytes);
+    }
+}
+
+/// One frame being drawn: the passes recorded so far, and whether the
+/// target has been cleared yet (the first pass clears it).
+struct Drawing<'frame> {
+    device: &'frame wgpu::Device,
+    queue: &'frame wgpu::Queue,
+    target: Target<'frame>,
+    background: Color,
+    encoder: wgpu::CommandEncoder,
+    cleared: bool,
+}
+
+impl<'frame> Drawing<'frame> {
+    fn new(
+        device: &'frame wgpu::Device,
+        queue: &'frame wgpu::Queue,
+        target: Target<'frame>,
+        background: Color,
+    ) -> Self {
+        Self {
+            device,
+            queue,
+            target,
+            background,
+            encoder: device
+                .create_command_encoder(&Default::default()),
+            cleared: false,
+        }
+    }
+
+    /// Clears the target on the first pass, keeps it after.
+    fn load(&mut self) -> wgpu::LoadOp<wgpu::Color> {
+        let load = if self.cleared {
+            wgpu::LoadOp::Load
+        } else {
+            wgpu::LoadOp::Clear(wgpu_color(self.background))
+        };
+        self.cleared = true;
+        load
+    }
+
+    /// One instanced draw of `range` of the uploaded instances.
+    fn shapes(
+        &mut self,
+        pipeline: &ShapePipeline,
+        instances: &wgpu::Buffer,
+        range: std::ops::Range<u32>,
+    ) {
+        let load = self.load();
+        let mut pass =
+            render_pass(&mut self.encoder, self.target.view, load);
+        pass.set_pipeline(&pipeline.pipeline);
+        pass.set_bind_group(0, &pipeline.frame_group, &[]);
+        pass.set_vertex_buffer(0, instances.slice(..));
+        pass.draw(0..4, range);
+    }
+
+    /// `scene` drawn by Vello: straight into the target when nothing is
+    /// under it yet, otherwise into the scratch texture and composited.
+    fn vello(
+        &mut self,
+        vello: &mut vello::Renderer,
+        scene: &vello::Scene,
+        scratch: &mut Option<Scratch>,
+        composite: &CompositePipeline,
+    ) -> Result<(), vello::Error> {
+        // Vello submits its own work, so what's recorded so far goes first
+        // to keep the paint order.
+        let recorded = std::mem::replace(
+            &mut self.encoder,
+            self.device.create_command_encoder(&Default::default()),
+        );
+        self.queue.submit([recorded.finish()]);
+        if !self.cleared {
+            self.cleared = true;
+            return vello.render_to_texture(
+                self.device,
+                self.queue,
+                scene,
+                self.target.view,
+                &vello_params(self.background, self.target),
+            );
+        }
+        let scratch =
+            scratch_for(scratch, composite, self.device, self.target);
+        vello.render_to_texture(
+            self.device,
+            self.queue,
+            scene,
+            &scratch.view,
+            &vello_params(Color::TRANSPARENT, self.target),
+        )?;
+        let mut pass = render_pass(
+            &mut self.encoder,
+            self.target.view,
+            wgpu::LoadOp::Load,
+        );
+        pass.set_pipeline(&composite.pipeline);
+        pass.set_bind_group(0, &scratch.group, &[]);
+        pass.draw(0..3, 0..1);
+        Ok(())
+    }
+
+    /// Clears an empty frame, then submits what's left.
+    fn finish(mut self) {
+        if !self.cleared {
+            let load = self.load();
+            render_pass(&mut self.encoder, self.target.view, load);
+        }
+        self.queue.submit([self.encoder.finish()]);
     }
 }
 
