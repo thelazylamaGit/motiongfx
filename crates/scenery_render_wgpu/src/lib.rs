@@ -1,17 +1,51 @@
 //! Draws a `scenery_render::DisplayList` with an instanced wgpu pipeline for
 //! simple shapes, and Vello for the rest.
 //!
-//! A frame goes display list → a plan (runs of shapes and of
-//! Vello content, on the CPU) → upload → passes. See `docs/render.md`.
+//! Each frame is planned on the CPU into runs, in paint order: rectangles,
+//! circles and segments the shape pipeline can draw exactly become 60-byte
+//! instances, one instanced draw per run; everything else is drawn by a
+//! Vello renderer the caller lends, straight into the target when nothing
+//! lies under it and otherwise into a scratch texture composited at its
+//! place. See `docs/render.md`.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! # fn draw(
+//! #     device: &vello::wgpu::Device,
+//! #     queue: &vello::wgpu::Queue,
+//! #     vello: &mut vello::Renderer,
+//! #     view: &vello::wgpu::TextureView,
+//! #     list: &scenery_render::DisplayList,
+//! # ) -> Result<(), scenery_render_wgpu::Error> {
+//! use peniko::Color;
+//! use scenery_render_wgpu::{Frame, Renderer, Target};
+//!
+//! let mut renderer = Renderer::new(device);
+//! renderer.render(
+//!     device,
+//!     queue,
+//!     vello,
+//!     Frame {
+//!         list,
+//!         background: Color::BLACK,
+//!     },
+//!     Target {
+//!         view,
+//!         width: 1280,
+//!         height: 720,
+//!     },
+//! )?;
+//! # Ok(())
+//! # }
+//! ```
 #![warn(missing_docs)]
-// The renderer that drives the plan arrives with the GPU side (7b step 2b).
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the GPU renderer arrives in step 2b"
-    )
-)]
 
 mod instance;
+mod kind;
+mod pipeline;
 mod plan;
+mod renderer;
+
+pub use pipeline::TARGET_FORMAT;
+pub use renderer::{Error, Frame, Renderer, Target};

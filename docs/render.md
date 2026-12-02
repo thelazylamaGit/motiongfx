@@ -1,7 +1,8 @@
 # scenery_render: design
 
 Status: phase 7a done (2026-12-02); 7b steps 1 (the sink), 1b (the CPU
-backend) and 2a (the plan) done (2026-12-03), 2b next. Phase 7 of
+backend), 2a (the plan) and the core of 2b (the GPU side) done
+(2026-12-03); overlap ordering and bounds-sized scratch textures next. Phase 7 of
 [scenery-plan.md](scenery-plan.md).
 
 `scenery_render` describes what a 2D frame draws and draws it. It replaced
@@ -235,14 +236,88 @@ lets others write backends. Names follow the library wrapped
 (`scenery_render_vello_cpu`, later `_vello_hybrid` or `_tiny_skia`); ours
 on wgpu is named after the API it targets.
 
+### 2b: the GPU side
+
+`scenery_render_wgpu::Renderer::render(device, queue, vello, frame,
+target)` draws a display list into an `Rgba8Unorm` texture with
+`RENDER_ATTACHMENT` and `STORAGE_BINDING` usage, borrowing the caller's
+Vello renderer. Per run in paint order: a shape run is one instanced
+draw (a triangle strip per instance) into the target; a Vello run is
+replayed into a `vello::Scene` and drawn by Vello, straight into the
+target over the background when it comes first, otherwise into a
+scratch texture composited over the frame (premultiplying, since Vello
+stores straight alpha). Vello submits its own work, so what's recorded
+before a Vello run is submitted first. The background should be opaque:
+Vello's straight alpha and our premultiplied blending agree only there.
+
+The shader is composed from kind descriptors (`kind.rs`): a shared prelude
+plus each kind's `quad_<name>` (the parallelogram covering it, grown by an
+edge band) and `coverage_<name>`, and a generated dispatch on the kind
+tag. naga validates the composed WGSL in tests, without a GPU, including
+WGSL's uniformity rules.
+
+**Antialiasing.** The fragment shader takes the pixel's footprint in the
+shape's own space (one pixel right and down, from the derivatives of the
+smooth local position), never derivatives of a distance: a box distance's
+rate of change jumps at sharp corners, which first showed as corner
+pixels fully on or half off where Vello had a quarter or three quarters.
+Boxes (sharp rectangles, butt and square segments) are covered as the
+product of each axis's exact interval overlap, so axis-aligned bars,
+grids and lines match Vello at any width; strokes are the outer shape
+minus the inner one, so thin outlines stay right. Round edges (circles,
+rounded corners, round caps and joins) ramp over the pixel's span along
+each edge's own normal, which also handles non-uniform scale. Measuring
+that span as the pixel square's projection onto the normal instead
+matched Vello worse on every shape tried.
+
+**Against Vello** (`tests/against_vello.rs`, this machine's GPU, 320×200):
+every kind and option, alone and under and over Vello content, differs
+by a mean of 0.28 of 255, 0.4% of pixels by more than 24, none by more
+than 54; the sharp axis-aligned rectangle and butt or square segments
+are within 1. The test asserts no pixel off by more than 96, a mean
+under 1 and under 1% of pixels visibly different, and writes both
+renderings and their difference with `MGFX_CAPTURE=<dir>`.
+
+Tooling: wgpu's own helpers (`vertex_attr_array!`, buffer and texture
+descriptors) and `bytemuck` cover the one vertex layout and uniform;
+`naga` (wgpu's version) validates shaders in tests. `encase` becomes
+useful when custom kinds bring parameter structs in storage buffers, and
+`wgpu-profiler` for GPU timings in step 5 if a release supports wgpu 30.
+`wgsl_to_wgpu` needs fixed WGSL at build time, which runtime composition
+rules out; `naga_oil` would tie us to wgpu's exact naga version.
+
 ## Later
 
-- Custom shaders: an instanced kind defined outside the crate with its own
-  WGSL, or an effect pass over a layer.
+- **More shape kinds** as descriptors: capsules, rings, arcs, regular
+  polygons, stars, arrowheads, so much explainer geometry stops being
+  general paths. Each SDF kind is also a kurbo shape, so Vello and the CPU
+  backend draw it as a path; the public `Sink::shape` arrives with the
+  first one.
+- **Custom kinds and shaders:** a kind defined outside the crate with its
+  own WGSL, in its own pipeline, or an effect pass over a layer.
+- **WESL** (imports, `@if` variants, shader packages through Cargo) when
+  custom kinds arrive, so a user's kind can import the prelude's types
+  instead of relying on concatenation. The WGSL files are kept
+  import-shaped (shared types and helpers only in the prelude, kinds using
+  only its names) so the move is mechanical.
+- **`vello_hybrid`**, once its wgpu version matches ours (0.2 is on wgpu
+  29, our Vello on 30): as a backend crate of its own, and as a choice for
+  the wgpu backend's complex content. It needs no compute shaders and
+  takes the caller's command encoder; if it can draw over existing target
+  contents, Vello runs need no scratch texture. With a second rasteriser,
+  the wgpu backend becomes generic over a small rasteriser trait.
+- **Caching unchanged Vello runs:** keep a run's scratch texture while its
+  items are unchanged, so static text costs one composite and no Vello
+  work.
+- **Text:** layout and shaping stay on Parley. Rendering stays vector
+  (Vello) by default, exact under any animation, with static runs cached.
+  Distance-field (MSDF) glyphs as an instanced kind for heavy or many
+  small animated labels, sharp at any scale or rotation, with per-glyph
+  animation as per-instance transforms; measured against Vello at typical
+  sizes first. Bitmap atlases suit static UI text, which is zgui's.
 - Layers with their own camera and projection, composed in order (one
   layer draws straight to the target); a future 3D layer is one more
   pipeline.
-- Glyphs from an atlas, for UI text.
 
 ## Verification
 

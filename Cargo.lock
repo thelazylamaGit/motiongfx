@@ -3763,8 +3763,13 @@ version = "0.5.0"
 dependencies = [
  "bytemuck",
  "kurbo",
+ "naga",
  "peniko",
+ "png",
+ "pollster",
  "scenery_render",
+ "scenery_render_vello",
+ "vello",
 ]
 
 [[package]]
