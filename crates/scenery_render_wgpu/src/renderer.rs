@@ -15,6 +15,12 @@ use crate::pipeline::{
 };
 use crate::plan::{Plan, Run};
 
+/// How many instanced shapes one Vello run through the scratch texture is
+/// worth: past this, the frame is drawn with Vello alone. Measured on an
+/// RTX 3080: a scratch run costs about 0.25 ms of CPU, and instancing saves
+/// about 0.23 µs per shape against Vello (`docs/render.md`).
+const SHAPES_PER_SCRATCH_RUN: usize = 1_000;
+
 /// What one frame draws.
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
@@ -97,6 +103,8 @@ pub struct Renderer {
     scratch: Option<Scratch>,
     /// Each Vello run's encoding, kept for its allocations.
     scene: vello::Scene,
+    /// The target size the shape pipeline's uniform holds.
+    uploaded_size: Option<(u32, u32)>,
 }
 
 impl fmt::Debug for Renderer {
@@ -126,6 +134,7 @@ impl Renderer {
             instances: None,
             scratch: None,
             scene: vello::Scene::new(),
+            uploaded_size: None,
         }
     }
 
@@ -144,6 +153,13 @@ impl Renderer {
         target: Target<'_>,
     ) -> Result<(), Error> {
         self.plan.rebuild(frame.list, target.width, target.height);
+        if self.plan.scratch_runs() * SHAPES_PER_SCRATCH_RUN
+            > self.plan.instances().len()
+        {
+            return self.render_with_vello(
+                device, queue, vello, frame, target,
+            );
+        }
         self.upload(device, queue, target);
         // Separate fields, so the plan can be read while the scratch
         // texture and the scene are written.
@@ -154,6 +170,7 @@ impl Renderer {
             instances,
             scratch,
             scene,
+            ..
         } = self;
         let mut draw =
             Drawing::new(device, queue, target, frame.background);
@@ -191,6 +208,32 @@ impl Renderer {
         Ok(())
     }
 
+    /// Draws the whole frame with Vello, overlay included: for frames whose
+    /// Vello content is layered between shapes so much that compositing it
+    /// would cost more than instancing saves.
+    fn render_with_vello(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vello: &mut vello::Renderer,
+        frame: Frame<'_>,
+        target: Target<'_>,
+    ) -> Result<(), Error> {
+        self.scene.reset();
+        frame.list.replay(&mut Recorder::new(&mut self.scene));
+        if let Some(overlay) = frame.overlay {
+            self.scene.append(overlay, None);
+        }
+        vello.render_to_texture(
+            device,
+            queue,
+            &self.scene,
+            target.view,
+            &vello_params(frame.background, target),
+        )?;
+        Ok(())
+    }
+
     /// Writes the target size and the plan's instances, growing the
     /// instance buffer when the plan has more than it holds.
     fn upload(
@@ -199,13 +242,17 @@ impl Renderer {
         queue: &wgpu::Queue,
         target: Target<'_>,
     ) {
-        let size =
-            [target.width as f32, target.height as f32, 0.0, 0.0];
-        queue.write_buffer(
-            &self.shapes.frame,
-            0,
-            bytemuck::cast_slice(&size),
-        );
+        let size = (target.width, target.height);
+        if self.uploaded_size != Some(size) {
+            let uniform =
+                [target.width as f32, target.height as f32, 0.0, 0.0];
+            queue.write_buffer(
+                &self.shapes.frame,
+                0,
+                bytemuck::cast_slice(&uniform),
+            );
+            self.uploaded_size = Some(size);
+        }
         let instances = self.plan.instances();
         if instances.is_empty() {
             return;
@@ -241,7 +288,8 @@ struct Drawing<'frame> {
     queue: &'frame wgpu::Queue,
     target: Target<'frame>,
     background: Color,
-    encoder: wgpu::CommandEncoder,
+    /// Passes recorded since the last submit; made when the first is.
+    encoder: Option<wgpu::CommandEncoder>,
     cleared: bool,
 }
 
@@ -257,9 +305,22 @@ impl<'frame> Drawing<'frame> {
             queue,
             target,
             background,
-            encoder: device
-                .create_command_encoder(&Default::default()),
+            encoder: None,
             cleared: false,
+        }
+    }
+
+    /// The encoder passes are recorded into, made when first needed.
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self.encoder.get_or_insert_with(|| {
+            self.device.create_command_encoder(&Default::default())
+        })
+    }
+
+    /// Submits what's been recorded, if anything has.
+    fn submit(&mut self) {
+        if let Some(encoder) = self.encoder.take() {
+            self.queue.submit([encoder.finish()]);
         }
     }
 
@@ -282,8 +343,8 @@ impl<'frame> Drawing<'frame> {
         range: std::ops::Range<u32>,
     ) {
         let load = self.load();
-        let mut pass =
-            render_pass(&mut self.encoder, self.target.view, load);
+        let view = self.target.view;
+        let mut pass = render_pass(self.encoder(), view, load);
         pass.set_pipeline(&pipeline.pipeline);
         pass.set_bind_group(0, &pipeline.frame_group, &[]);
         pass.set_vertex_buffer(0, instances.slice(..));
@@ -301,11 +362,7 @@ impl<'frame> Drawing<'frame> {
     ) -> Result<(), vello::Error> {
         // Vello submits its own work, so what's recorded so far goes first
         // to keep the paint order.
-        let recorded = std::mem::replace(
-            &mut self.encoder,
-            self.device.create_command_encoder(&Default::default()),
-        );
-        self.queue.submit([recorded.finish()]);
+        self.submit();
         if !self.cleared {
             self.cleared = true;
             return vello.render_to_texture(
@@ -325,11 +382,9 @@ impl<'frame> Drawing<'frame> {
             &scratch.view,
             &vello_params(Color::TRANSPARENT, self.target),
         )?;
-        let mut pass = render_pass(
-            &mut self.encoder,
-            self.target.view,
-            wgpu::LoadOp::Load,
-        );
+        let view = self.target.view;
+        let mut pass =
+            render_pass(self.encoder(), view, wgpu::LoadOp::Load);
         pass.set_pipeline(&composite.pipeline);
         pass.set_bind_group(0, &scratch.group, &[]);
         pass.draw(0..3, 0..1);
@@ -340,9 +395,10 @@ impl<'frame> Drawing<'frame> {
     fn finish(mut self) {
         if !self.cleared {
             let load = self.load();
-            render_pass(&mut self.encoder, self.target.view, load);
+            let view = self.target.view;
+            render_pass(self.encoder(), view, load);
         }
-        self.queue.submit([self.encoder.finish()]);
+        self.submit();
     }
 }
 

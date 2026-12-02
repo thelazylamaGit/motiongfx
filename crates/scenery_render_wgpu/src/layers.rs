@@ -29,6 +29,12 @@ impl Pipeline {
 /// item but separate items that only share a cell; neither is ever wrong.
 const CELL: f64 = 32.0;
 
+/// Items touching more cells than this are treated as covering the whole
+/// frame, so each costs constant time instead of a pass over its cells
+/// (500 curves spanning a 1080p frame were over a million cell visits). It
+/// only makes them more cautious: they rarely miss much of the frame.
+const LARGE: usize = 256;
+
 /// Places items in layers by overlap, tracking per grid cell the highest
 /// layer each pipeline has drawn there.
 #[derive(Debug, Default)]
@@ -38,6 +44,26 @@ pub(crate) struct Layers {
     /// Per cell and pipeline, one more than the highest layer drawn there;
     /// zero when nothing is.
     cells: Vec<[u32; 2]>,
+    /// The same for every item placed so far, anywhere: what a large item
+    /// must come after.
+    anywhere: [u32; 2],
+    /// The same for large items only: what every later item must come
+    /// after, since a large item is taken to cover it.
+    large: [u32; 2],
+}
+
+/// The layer an item drawn by `pipeline` must be in to come after what
+/// `drawn` records: one more than the highest layer per pipeline, zero
+/// when nothing is.
+fn after(drawn: [u32; 2], pipeline: Pipeline) -> u32 {
+    let same = drawn[pipeline as usize].saturating_sub(1);
+    let after_other = drawn[pipeline.other() as usize];
+    same.max(after_other)
+}
+
+fn record(drawn: &mut [u32; 2], pipeline: Pipeline, layer: u32) {
+    let slot = &mut drawn[pipeline as usize];
+    *slot = (*slot).max(layer + 1);
 }
 
 impl Layers {
@@ -49,29 +75,37 @@ impl Layers {
             (f64::from(height) / CELL).ceil().max(1.0) as usize;
         self.cells.clear();
         self.cells.resize(self.columns * self.rows, [0; 2]);
+        self.anywhere = [0; 2];
+        self.large = [0; 2];
     }
 
     /// The layer an item drawn by `pipeline` over `bounds` (pixels, already
     /// clipped to the frame) goes in, after every item placed before it.
     pub fn place(&mut self, bounds: Rect, pipeline: Pipeline) -> u32 {
         let (columns, rows) = self.covered(bounds);
-        let mut layer = 0;
+        if columns.len() * rows.len() > LARGE {
+            let layer = after(self.anywhere, pipeline);
+            record(&mut self.large, pipeline, layer);
+            record(&mut self.anywhere, pipeline, layer);
+            return layer;
+        }
+        let mut layer = after(self.large, pipeline);
         for row in rows.clone() {
             for column in columns.clone() {
                 let cell = self.cells[row * self.columns + column];
-                let same = cell[pipeline as usize].saturating_sub(1);
-                let after_other = cell[pipeline.other() as usize];
-                layer = layer.max(same).max(after_other);
+                layer = layer.max(after(cell, pipeline));
             }
         }
         for row in rows {
             for column in columns.clone() {
-                let cell =
-                    &mut self.cells[row * self.columns + column];
-                cell[pipeline as usize] =
-                    cell[pipeline as usize].max(layer + 1);
+                record(
+                    &mut self.cells[row * self.columns + column],
+                    pipeline,
+                    layer,
+                );
             }
         }
+        record(&mut self.anywhere, pipeline, layer);
         layer
     }
 
@@ -120,6 +154,26 @@ mod tests {
         assert_eq!(layers.place(LEFT, Pipeline::Shapes), 2);
         // Something elsewhere is unaffected.
         assert_eq!(layers.place(RIGHT, Pipeline::Shapes), 0);
+    }
+
+    const WHOLE: Rect = Rect::new(0.0, 0.0, 320.0, 200.0);
+
+    #[test]
+    fn a_large_item_comes_after_everything_before_it() {
+        let mut layers = layers();
+        assert_eq!(layers.place(RIGHT, Pipeline::Shapes), 0);
+        // Far from the shape, but large: taken to cover it.
+        assert_eq!(layers.place(WHOLE, Pipeline::Vello), 1);
+        // Large items of one pipeline share a layer.
+        assert_eq!(layers.place(WHOLE, Pipeline::Vello), 1);
+    }
+
+    #[test]
+    fn everything_after_a_large_item_comes_after_it() {
+        let mut layers = layers();
+        assert_eq!(layers.place(WHOLE, Pipeline::Vello), 0);
+        assert_eq!(layers.place(LEFT, Pipeline::Shapes), 1);
+        assert_eq!(layers.place(RIGHT, Pipeline::Vello), 0);
     }
 
     #[test]

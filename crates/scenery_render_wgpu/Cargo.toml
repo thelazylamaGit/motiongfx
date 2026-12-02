@@ -23,5 +23,9 @@ png = "0.18"
 # Validates the composed WGSL in tests, without a GPU; wgpu's own version.
 naga = { version = "30", features = ["wgsl-in"] }
 
+[[bench]]
+name = "frames"
+harness = false
+
 [lints]
 workspace = true

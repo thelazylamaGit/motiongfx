@@ -1,8 +1,10 @@
 # scenery_render: design
 
 Status: phase 7a done (2026-12-02); 7b steps 1 (the sink), 1b (the CPU
-backend), 2a (the plan) and 2b (the GPU side, overlap ordering, the
-winit host) done (2026-12-03); measurement (step 5) next. Phase 7 of
+backend), 2a (the plan), 2b (the GPU side, overlap ordering, the winit
+host) and the first measurements (step 5) done (2026-12-03). The wgpu
+backend wins or ties on every scene measured; whether it becomes the
+host's default is next. Phase 7 of
 [scenery-plan.md](scenery-plan.md).
 
 `scenery_render` describes what a 2D frame draws and draws it. It replaced
@@ -297,7 +299,47 @@ draw into, and copies it to the window. The sorting example ran in a
 window on the wgpu backend without errors; nobody has looked at it yet.
 
 Scratch textures stay target-sized for now: sizing them to a run's bounds
-is an optimisation to measure first, in step 5.
+is an optimisation to measure first.
+
+### Measurements
+
+`benches/frames.rs` (run through `scripts/bench.ps1`), 1920×1080 on an
+RTX 3080 with Vulkan, two runs agreeing within about 5%. **CPU** is the
+median time of one frame's drawing call; **frame** is the time per frame
+when frames are drawn back to back, which is whichever of the CPU and GPU
+is slower. The Vello side records the list into a scene and renders it;
+painting the objects, the same for both, isn't included.
+
+| Scene | CPU, Vello → wgpu | Frame, Vello → wgpu |
+| --- | --- | --- |
+| 2k bars, curves under and over | 1.18 → 0.54 ms | 1.20 → 0.90 ms |
+| 10k simple shapes | 3.08 → 0.58 ms | 3.14 → 0.59 ms |
+| 50k simple shapes | 14.7 → 2.9 ms | 14.8 → 2.9 ms |
+| 500 curves, nothing instanced | 0.25 → 0.30 ms | 1.60 → 1.43 ms |
+| 50 stacked layers, the worst case | 5.66 → 5.70 ms | 5.72 → 5.69 ms |
+
+Three fixes came out of the first run:
+
+- **Empty submits.** The renderer submitted an encoder before every Vello
+  run and at the end even when nothing was recorded, and wrote the frame
+  uniform every frame. The encoder is now made when a pass is recorded,
+  and the uniform written when the size changes.
+- **Large items in the layer grid.** 500 curves spanning the frame were
+  over a million cell visits. An item covering more than 256 cells is
+  now taken to cover the whole frame and placed in constant time; later
+  items come after it.
+- **Many layers.** Each Vello run through the scratch texture costs about
+  0.25 ms of CPU, while instancing saves about 0.23 µs per shape, so one
+  such run is worth about 1,000 shapes. When a frame has more scratch
+  runs than its instances justify, the renderer draws it with Vello
+  alone; the worst case went from 15 ms to Vello's 5.7.
+
+A first attempt timed the GPU between timestamps written before and after
+each frame, but the GPU idles between them while the CPU prepares the
+frame, so it measured CPU and GPU together; the bench measures throughput
+instead. GPU-only times per pass, with `wgpu-profiler` or timestamps
+inside our passes, remain to do, as does a frame of a real example (the
+sorting scene) and instruction counts for the CPU side.
 
 **Against Vello** (`tests/against_vello.rs`, this machine's GPU, 320×200):
 every kind and option, alone and under and over Vello content, differs
