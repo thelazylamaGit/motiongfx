@@ -32,9 +32,8 @@ use vello::{
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::{ElementState, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
-use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::Window as WinitWindow;
 
 #[cfg(feature = "audio")]
@@ -83,7 +82,7 @@ impl Window {
             title,
             canvas,
             playback_mode: PlaybackMode::Once,
-            backend: Backend::from_env(),
+            backend: Backend::default(),
             painter: motiongfx_2d::Painter::default(),
             #[cfg(feature = "audio")]
             audio: false,
@@ -107,9 +106,7 @@ impl Window {
         self
     }
 
-    /// Draw with `backend` to begin with: by default Vello, or the
-    /// `MGFX_BACKEND` environment variable's choice (`vello` or `wgpu`).
-    /// `G` switches between backends while the window is open.
+    /// Draw with `backend` (Vello by default).
     pub fn backend(mut self, backend: Backend) -> Self {
         self.backend = backend;
         self
@@ -234,30 +231,6 @@ pub enum Backend {
     /// Simple shapes with `scenery_render_wgpu`'s instanced pipeline,
     /// everything else through Vello.
     Wgpu,
-}
-
-impl Backend {
-    /// The `MGFX_BACKEND` environment variable's choice, else Vello.
-    fn from_env() -> Self {
-        match std::env::var("MGFX_BACKEND").as_deref() {
-            Ok("wgpu") => Backend::Wgpu,
-            _ => Backend::Vello,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Backend::Vello => "Vello",
-            Backend::Wgpu => "wgpu",
-        }
-    }
-
-    fn other(self) -> Self {
-        match self {
-            Backend::Vello => Backend::Wgpu,
-            Backend::Wgpu => Backend::Vello,
-        }
-    }
 }
 
 /// Custom content for the preview window, drawn directly with Vello from
@@ -431,15 +404,6 @@ impl<'s, D: VelloDemo> VelloWinitApp<'s, D> {
             #[cfg(feature = "audio")]
             audio: None,
         }
-    }
-
-    /// The window title: the demo's, with the backend drawing it.
-    fn title(&self) -> String {
-        format!(
-            "{} ({})",
-            self.demo.window_title(),
-            self.backend.name()
-        )
     }
 
     fn request_redraw(&self) {
@@ -657,7 +621,7 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
                     w,
                     h + PlaybackControls::HEIGHT,
                 ))
-                .with_title(self.title());
+                .with_title(self.demo.window_title());
             Arc::new(event_loop.create_window(attr).unwrap_or_else(
                 |error| {
                     panic!("could not create the window: {error}")
@@ -742,18 +706,6 @@ impl<D: VelloDemo> ApplicationHandler for VelloWinitApp<'_, D> {
         self.tick_playback();
         let before = self.controls.clock.state();
         let mut redraw = false;
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && key.state == ElementState::Pressed
-            && !key.repeat
-            && key.physical_key == PhysicalKey::Code(KeyCode::KeyG)
-        {
-            self.backend = self.backend.other();
-            if let RenderState::Active { window, .. } = &self.state {
-                window.set_title(&self.title());
-            }
-            self.request_redraw();
-            return;
-        }
         if let RenderState::Active { window, .. } = &self.state {
             let scale = window.scale_factor();
             let size = window.inner_size();

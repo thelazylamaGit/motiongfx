@@ -293,9 +293,10 @@ overlapping pair keeps paint order.
 
 **Overlay and host.** A frame can carry a Vello scene drawn last, for a
 host's own content such as playback controls. The winit host draws with
-Vello by default; `Backend::Wgpu` (or `MGFX_BACKEND=wgpu`, or `G` to
-switch live) renders into a texture of its own, which both pipelines can
-draw into, and copies it to the window. The sorting example ran in a
+Vello by default; `Window::backend(Backend::Wgpu)`, chosen in code,
+renders into a texture of its own, which both pipelines can draw into,
+and copies it to the window. The wgpu backend adds no external crates to
+the host (wgpu comes through Vello) and builds in about two seconds. The sorting example ran in a
 window on the wgpu backend without errors; nobody has looked at it yet.
 
 Scratch textures stay target-sized for now: sizing them to a run's bounds
