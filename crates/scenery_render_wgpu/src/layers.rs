@@ -27,7 +27,7 @@ impl Pipeline {
 
 /// Cell size of the overlap grid, in pixels. Coarser cells cost less per
 /// item but separate items that only share a cell; neither is ever wrong.
-const CELL: f64 = 32.0;
+const CELL: u32 = 32;
 
 /// Items touching more cells than this are treated as covering the whole
 /// frame, so each costs constant time instead of a pass over its cells
@@ -69,10 +69,8 @@ fn record(drawn: &mut [u32; 2], pipeline: Pipeline, layer: u32) {
 impl Layers {
     /// Forgets every item, for a frame `width` × `height` pixels.
     pub fn reset(&mut self, width: u32, height: u32) {
-        self.columns =
-            (f64::from(width) / CELL).ceil().max(1.0) as usize;
-        self.rows =
-            (f64::from(height) / CELL).ceil().max(1.0) as usize;
+        self.columns = width.div_ceil(CELL).max(1) as usize;
+        self.rows = height.div_ceil(CELL).max(1) as usize;
         self.cells.clear();
         self.cells.resize(self.columns * self.rows, [0; 2]);
         self.anywhere = [0; 2];
@@ -114,8 +112,11 @@ impl Layers {
         &self,
         bounds: Rect,
     ) -> (std::ops::Range<usize>, std::ops::Range<usize>) {
+        // The cast can't wrap: the value is never negative after `max`, and
+        // `as` saturates (NaN gives 0). `min` keeps far edges in the grid.
         let cell = |value: f64, count: usize| {
-            ((value / CELL).floor().max(0.0) as usize).min(count - 1)
+            ((value / f64::from(CELL)).floor().max(0.0) as usize)
+                .min(count - 1)
         };
         let columns = cell(bounds.x0, self.columns)
             ..cell(bounds.x1, self.columns) + 1;

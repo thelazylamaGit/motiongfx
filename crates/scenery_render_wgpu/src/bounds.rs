@@ -4,7 +4,7 @@
 //! only costs ordering a little; one too small would let an item be drawn
 //! under something it should cover.
 
-use kurbo::{Affine, Point, Rect, Shape, Stroke};
+use kurbo::{Affine, PathEl, Point, Rect, Shape, Stroke};
 use scenery_render::{Item, Paint, StrokePaint};
 
 /// How far past its outline a stroke can reach: half its width, or as far
@@ -65,12 +65,15 @@ pub(crate) fn screen_bounds(item: &Item<'_>) -> Option<Rect> {
             paint,
         } => {
             let points = elements.iter().flat_map(|element| {
-                use kurbo::PathEl::*;
                 let (a, b, c) = match *element {
-                    MoveTo(p) | LineTo(p) => (Some(p), None, None),
-                    QuadTo(p, q) => (Some(p), Some(q), None),
-                    CurveTo(p, q, r) => (Some(p), Some(q), Some(r)),
-                    ClosePath => (None, None, None),
+                    PathEl::MoveTo(p) | PathEl::LineTo(p) => {
+                        (Some(p), None, None)
+                    }
+                    PathEl::QuadTo(p, q) => (Some(p), Some(q), None),
+                    PathEl::CurveTo(p, q, r) => {
+                        (Some(p), Some(q), Some(r))
+                    }
+                    PathEl::ClosePath => (None, None, None),
                 };
                 [a, b, c].into_iter().flatten()
             });

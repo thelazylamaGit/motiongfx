@@ -59,6 +59,7 @@ pub struct Renderer {
 
 impl Renderer {
     /// A renderer for frames `width` × `height` pixels.
+    #[must_use]
     pub fn new(width: u16, height: u16) -> Self {
         Self {
             context: RenderContext::new(width, height),
@@ -68,11 +69,13 @@ impl Renderer {
     }
 
     /// The frame's width in pixels.
+    #[must_use]
     pub fn width(&self) -> u16 {
         self.context.width()
     }
 
     /// The frame's height in pixels.
+    #[must_use]
     pub fn height(&self) -> u16 {
         self.context.height()
     }

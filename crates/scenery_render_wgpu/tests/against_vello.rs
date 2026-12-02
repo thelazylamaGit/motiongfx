@@ -32,11 +32,12 @@ fn gpu() -> Option<Gpu> {
         wgpu::InstanceDescriptor::new_without_display_handle(),
     );
     let adapter = pollster::block_on(
-        instance.request_adapter(&Default::default()),
+        instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default()),
     )
     .ok()?;
     let (device, queue) = pollster::block_on(
-        adapter.request_device(&Default::default()),
+        adapter.request_device(&wgpu::DeviceDescriptor::default()),
     )
     .ok()?;
     let vello = vello::Renderer::new(
@@ -87,8 +88,9 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
             | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder =
-        gpu.device.create_command_encoder(&Default::default());
+    let mut encoder = gpu.device.create_command_encoder(
+        &wgpu::CommandEncoderDescriptor::default(),
+    );
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
@@ -125,7 +127,8 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture) -> Vec<u8> {
 /// `list` drawn by the wgpu backend, and by Vello alone.
 fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
     let ours = target(&gpu.device);
-    let view = ours.create_view(&Default::default());
+    let view =
+        ours.create_view(&wgpu::TextureViewDescriptor::default());
     let mut renderer = Renderer::new(&gpu.device);
     renderer
         .render(
@@ -153,7 +156,8 @@ fn both(gpu: &mut Gpu, list: &DisplayList) -> (Vec<u8>, Vec<u8>) {
             &gpu.device,
             &gpu.queue,
             &scene,
-            &theirs.create_view(&Default::default()),
+            &theirs
+                .create_view(&wgpu::TextureViewDescriptor::default()),
             &vello::RenderParams {
                 base_color: BACKGROUND,
                 width: WIDTH,
@@ -463,7 +467,8 @@ fn an_overlay_draws_on_top() {
     );
 
     let ours = target(&gpu.device);
-    let view = ours.create_view(&Default::default());
+    let view =
+        ours.create_view(&wgpu::TextureViewDescriptor::default());
     Renderer::new(&gpu.device)
         .render(
             &gpu.device,
@@ -491,7 +496,8 @@ fn an_overlay_draws_on_top() {
             &gpu.device,
             &gpu.queue,
             &scene,
-            &theirs.create_view(&Default::default()),
+            &theirs
+                .create_view(&wgpu::TextureViewDescriptor::default()),
             &vello::RenderParams {
                 base_color: BACKGROUND,
                 width: WIDTH,

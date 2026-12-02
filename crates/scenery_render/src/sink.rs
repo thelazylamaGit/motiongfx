@@ -76,6 +76,7 @@ pub struct Paint<'a> {
 
 impl Paint<'_> {
     /// Whether this paints nothing.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.fill.is_none() && self.stroke.is_none()
     }

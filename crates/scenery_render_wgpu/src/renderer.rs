@@ -126,6 +126,7 @@ struct Scratch {
 
 impl Renderer {
     /// A renderer for `device`.
+    #[must_use]
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
             plan: Plan::default(),
@@ -144,6 +145,11 @@ impl Renderer {
     /// # Errors
     ///
     /// If Vello fails to draw a run.
+    ///
+    /// # Panics
+    ///
+    /// If `target` isn't the texture [`Target`] describes: wgpu rejects a
+    /// texture of another format, size or usage, and panics by default.
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -313,7 +319,9 @@ impl<'frame> Drawing<'frame> {
     /// The encoder passes are recorded into, made when first needed.
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
         self.encoder.get_or_insert_with(|| {
-            self.device.create_command_encoder(&Default::default())
+            self.device.create_command_encoder(
+                &wgpu::CommandEncoderDescriptor::default(),
+            )
         })
     }
 
@@ -430,7 +438,8 @@ fn scratch_for<'slot>(
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-        let view = texture.create_view(&Default::default());
+        let view = texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let group =
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("scenery scratch"),

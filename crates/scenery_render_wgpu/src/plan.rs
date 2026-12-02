@@ -343,8 +343,10 @@ mod tests {
                         .iter()
                         .enumerate()
                     {
-                        drawn[item as usize] =
-                            Some((run_index, offset as u32));
+                        drawn[item as usize] = Some((
+                            run_index,
+                            u32::try_from(offset).unwrap(),
+                        ));
                     }
                 }
             }

@@ -42,13 +42,14 @@ fn gpu() -> Option<Gpu> {
         wgpu::InstanceDescriptor::new_without_display_handle(),
     );
     let adapter = pollster::block_on(
-        instance.request_adapter(&Default::default()),
+        instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default()),
     )
     .ok()?;
     let info = adapter.get_info();
     eprintln!("adapter: {} ({:?})", info.name, info.backend);
     let (device, queue) = pollster::block_on(
-        adapter.request_device(&Default::default()),
+        adapter.request_device(&wgpu::DeviceDescriptor::default()),
     )
     .ok()?;
     let vello = vello::Renderer::new(
@@ -116,7 +117,8 @@ impl Drawer {
             });
         Self {
             backend,
-            view: texture.create_view(&Default::default()),
+            view: texture
+                .create_view(&wgpu::TextureViewDescriptor::default()),
             renderer: Renderer::new(&gpu.device),
             scene: vello::Scene::new(),
         }

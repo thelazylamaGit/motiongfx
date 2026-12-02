@@ -242,16 +242,19 @@ fn slice<T>(table: &[T], span: Span) -> &[T] {
 
 impl DisplayList {
     /// An empty list.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The number of items recorded.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.order.len()
     }
 
     /// Whether nothing is recorded.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
     }
@@ -303,6 +306,7 @@ impl DisplayList {
     }
 
     /// The item at `index` of the paint order, or `None` past the end.
+    #[must_use]
     pub fn get(&self, index: usize) -> Option<Item<'_>> {
         self.order.get(index).map(|entry| self.item(*entry))
     }
@@ -609,6 +613,6 @@ mod tests {
         assert!(list.is_empty());
         let mut replayed = Log::default();
         list.replay(&mut replayed);
-        assert!(replayed.0.is_empty());
+        assert!(replayed.0.is_empty(), "replayed {:?}", replayed.0);
     }
 }
