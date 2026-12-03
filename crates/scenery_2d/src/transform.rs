@@ -43,6 +43,7 @@ impl Transform {
     /// Translate, rotate, then scale, with y flipped for renderers whose y
     /// points down.
     #[must_use]
+    #[inline]
     pub fn affine(&self) -> Affine {
         self.without_scale() * Affine::scale(self.scale)
     }
@@ -50,6 +51,7 @@ impl Transform {
     /// [`affine`](Self::affine) without the scale, for objects that apply
     /// scale to their geometry so their strokes keep their width.
     #[must_use]
+    #[inline]
     pub fn without_scale(&self) -> Affine {
         Affine::translate((self.position.x, -self.position.y))
             * Affine::rotate(-self.rotation)

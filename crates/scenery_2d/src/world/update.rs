@@ -1,8 +1,6 @@
 //! Bringing computed values up to date with what was written, and telling
 //! consumers what changed.
 
-use scenery_text::FontSystem;
-
 use super::World;
 
 impl World {
@@ -12,14 +10,7 @@ impl World {
     /// whose content or style changed.
     pub fn update(&mut self) {
         if self.texts_stale {
-            let fonts =
-                self.fonts.get_or_insert_with(FontSystem::default);
-            // Laying out isn't a change of its own: the write that made
-            // it necessary was recorded.
-            for text in self.kinds.texts.rows_mut_untracked() {
-                text.shape(fonts);
-            }
-            self.texts_stale = false;
+            self.shape_texts();
         }
         if self.tree.update() || self.nodes.drawn_stale {
             self.nodes.collect_drawn(&self.tree);
@@ -44,6 +35,16 @@ impl World {
                 .propagate(&self.tree, self.tree.subtree_rows(row));
         }
         self.nodes.rows = rows;
+    }
+
+    fn shape_texts(&mut self) {
+        let fonts = self.fonts.get_or_insert_with(Box::default);
+        // Laying out isn't a change of its own: the write that made
+        // it necessary was recorded.
+        for text in self.kinds.texts.rows_mut_untracked() {
+            text.shape(fonts);
+        }
+        self.texts_stale = false;
     }
 
     /// Whether anything was written since the last

@@ -260,6 +260,11 @@ fn bench_active(c: &mut Criterion) {
 }
 
 fn sizes() {
+    eprintln!(
+        "World {} B; FontSystem {} B (allocated only for text)",
+        size_of::<World>(),
+        size_of::<scenery_2d::scenery_text::FontSystem>()
+    );
     let node = size_of::<Transform>()       // local
         + size_of::<f64>()                  // opacity
         + size_of::<Affine>()               // world

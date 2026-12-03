@@ -89,13 +89,19 @@ struct Shaped {
     layout: LayoutCache,
     /// The layout build and selection count `covering` was made for.
     mapped: Option<(usize, usize)>,
-    /// Per glyph, in run order: where its selections are in `covering`.
-    glyphs: Vec<(u32, u32)>,
-    /// The selections covering each glyph, longest first.
+    /// Per run, adjacent glyphs sharing the same selections.
+    spans: Vec<Vec<PaintSpan>>,
+    /// The selections covering each span, longest first.
     covering: Vec<u32>,
     /// Each selection's centre in layout space (y down); `None` if it
     /// selects nothing of the current content.
     centres: Vec<Option<Point>>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PaintSpan {
+    pub(crate) glyphs: std::ops::Range<usize>,
+    covering: std::ops::Range<usize>,
 }
 
 impl Text {
@@ -217,11 +223,14 @@ impl Text {
         self.shaped.layout.prepared()
     }
 
-    /// The selections covering glyph `glyph` (counted across runs),
-    /// longest first.
-    pub(crate) fn covering(&self, glyph: usize) -> &[u32] {
-        let (start, end) = self.shaped.glyphs[glyph];
-        &self.shaped.covering[start as usize..end as usize]
+    /// The selections covering a span, longest first.
+    pub(crate) fn covering(&self, span: &PaintSpan) -> &[u32] {
+        &self.shaped.covering[span.covering.clone()]
+    }
+
+    /// Adjacent glyphs of a layout run that share their selections.
+    pub(crate) fn spans(&self, run: usize) -> &[PaintSpan] {
+        &self.shaped.spans[run]
     }
 
     /// Selection `index` and its centre in layout space, if it selects
@@ -242,7 +251,7 @@ impl Text {
         let Shaped {
             layout: cache,
             mapped,
-            glyphs,
+            spans,
             covering,
             centres,
         } = &mut self.shaped;
@@ -252,7 +261,7 @@ impl Text {
             return;
         }
         let layout = cache.prepared().expect("laid out just now");
-        glyphs.clear();
+        spans.clear();
         covering.clear();
         centres.clear();
         centres.extend(self.selections.iter().map(|selection| {
@@ -272,21 +281,34 @@ impl Text {
                 self.selections[index as usize].range.range().len(),
             )
         });
-        for glyph in layout.runs.iter().flat_map(|run| &run.glyphs) {
-            let start = index(covering.len());
-            covering.extend(order.iter().copied().filter(|&index| {
-                self.selections[index as usize]
-                    .range
-                    .overlaps(&layout.source, &glyph.source)
-            }));
-            glyphs.push((start, index(covering.len())));
+        for run in &layout.runs {
+            let mut run_spans: Vec<PaintSpan> = Vec::new();
+            for (index, glyph) in run.glyphs.iter().enumerate() {
+                let start = covering.len();
+                covering.extend(order.iter().copied().filter(
+                    |&index| {
+                        self.selections[index as usize]
+                            .range
+                            .overlaps(&layout.source, &glyph.source)
+                    },
+                ));
+                if let Some(last) = run_spans.last_mut()
+                    && covering[last.covering.clone()]
+                        == covering[start..]
+                {
+                    last.glyphs.end = index + 1;
+                    covering.truncate(start);
+                } else {
+                    run_spans.push(PaintSpan {
+                        glyphs: index..index + 1,
+                        covering: start..covering.len(),
+                    });
+                }
+            }
+            spans.push(run_spans);
         }
         *mapped = Some(key);
     }
-}
-
-fn index(len: usize) -> u32 {
-    u32::try_from(len).expect("a text holds under 2^32 glyphs")
 }
 
 impl PartialEq for Text {

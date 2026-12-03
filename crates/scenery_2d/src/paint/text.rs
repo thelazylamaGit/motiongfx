@@ -11,6 +11,7 @@ use crate::{Text, Transform};
 
 /// A text's frame: `base` then its node's transform, multiplied step by
 /// step as `motiongfx_2d` does, so frames match to the last bit.
+#[inline]
 fn frame(base: Affine, local: &Transform) -> Affine {
     base * Affine::translate((local.position.x, -local.position.y))
         * Affine::rotate(-local.rotation)
@@ -60,8 +61,7 @@ pub(super) fn text(
         .then(|| {
             Stroke::new(text.stroke_width).with_join(Join::Round)
         });
-    let mut first = 0;
-    for run in &layout.runs {
+    for (index, run) in layout.runs.iter().enumerate() {
         let run_with = |style| GlyphRun {
             transform,
             font: &run.font,
@@ -74,7 +74,7 @@ pub(super) fn text(
                 sink,
                 run_with(GlyphStyle::Stroke(outline)),
                 text,
-                (first, &run.glyphs),
+                (index, &run.glyphs),
                 Layer::Outline,
                 opacity,
             );
@@ -83,64 +83,100 @@ pub(super) fn text(
             sink,
             run_with(GlyphStyle::Fill),
             text,
-            (first, &run.glyphs),
+            (index, &run.glyphs),
             Layer::Fill,
             opacity,
         );
-        first += run.glyphs.len();
     }
 }
 
-/// Sends `glyphs`, the first of them glyph `first` of `text`, as `run`
-/// painted for `layer`, unless every one is invisible.
+/// Sends one layout run with its selection spans, unless all are invisible.
+#[inline]
 fn layer(
     sink: &mut impl Sink,
     run: GlyphRun<'_>,
     text: &Text,
-    (first, glyphs): (usize, &[scenery_text::Glyph]),
+    (index, glyphs): (usize, &[scenery_text::Glyph]),
     layer: Layer,
     opacity: f64,
 ) {
-    let painted =
-        glyphs.iter().enumerate().filter_map(|(index, glyph)| {
-            painted_glyph(text, first + index, glyph, layer, opacity)
-        });
+    if text
+        .selections()
+        .iter()
+        .all(|selection| selection.transform == Transform::IDENTITY)
+    {
+        layer_with(
+            sink,
+            run,
+            text,
+            (index, glyphs),
+            layer,
+            opacity,
+            |glyph, _| glyph,
+        );
+    } else {
+        layer_with(
+            sink,
+            run,
+            text,
+            (index, glyphs),
+            layer,
+            opacity,
+            |mut glyph, covering| {
+                transform_glyph(&mut glyph, text, covering);
+                glyph
+            },
+        );
+    }
+}
+
+fn layer_with(
+    sink: &mut impl Sink,
+    run: GlyphRun<'_>,
+    text: &Text,
+    (index, glyphs): (usize, &[scenery_text::Glyph]),
+    layer: Layer,
+    opacity: f64,
+    map: impl Fn(Glyph, &[u32]) -> Glyph + Copy,
+) {
+    let painted = text.spans(index).iter().flat_map(|span| {
+        let covering = text.covering(span);
+        let color = match (layer, covering.iter().max()) {
+            (Layer::Outline, _) => text.stroke,
+            (Layer::Fill, Some(&latest)) => {
+                text.selection_at(latest).0.fill
+            }
+            (Layer::Fill, None) => text.fill,
+        };
+        let selected: f64 = covering
+            .iter()
+            .map(|&at| {
+                text.selection_at(at).0.opacity.clamp(0.0, 1.0)
+            })
+            .product();
+        let color = color.with_alpha(
+            color.components[3] * (opacity * selected) as f32,
+        );
+        glyphs[span.glyphs.clone()]
+            .iter()
+            .filter(move |_| color.components[3] > 0.0)
+            .map(move |glyph| {
+                let painted =
+                    Glyph::new(glyph.id, glyph.x, glyph.y, color);
+                map(painted, covering)
+            })
+    });
     if painted.clone().next().is_some() {
         sink.glyphs(run, painted);
     }
 }
 
-/// Glyph `index` of `text` (counted across runs) as `layer` paints it,
-/// or `None` if it is invisible.
-fn painted_glyph(
+/// Applies selections from the shortest outwards, about their own centres.
+fn transform_glyph(
+    painted: &mut Glyph,
     text: &Text,
-    index: usize,
-    glyph: &scenery_text::Glyph,
-    layer: Layer,
-    opacity: f64,
-) -> Option<Glyph> {
-    let covering = text.covering(index);
-    let color = match (layer, covering.iter().max()) {
-        (Layer::Outline, _) => text.stroke,
-        (Layer::Fill, Some(&latest)) => {
-            text.selection_at(latest).0.fill
-        }
-        (Layer::Fill, None) => text.fill,
-    };
-    let selected: f64 = covering
-        .iter()
-        .map(|&at| text.selection_at(at).0.opacity.clamp(0.0, 1.0))
-        .product();
-    let alpha = color.components[3] * (opacity * selected) as f32;
-    if alpha <= 0.0 {
-        return None;
-    }
-    let mut painted = Glyph::new(
-        glyph.id,
-        glyph.x,
-        glyph.y,
-        color.with_alpha(alpha),
-    );
+    covering: &[u32],
+) {
     // The shortest selection moves first, then each longer one around it.
     let mut moved = None;
     for &at in covering.iter().rev() {
@@ -151,7 +187,7 @@ fn painted_glyph(
             continue;
         };
         let (position, linear) = moved.get_or_insert((
-            kurbo::Point::new(glyph.x.into(), glyph.y.into()),
+            kurbo::Point::new(painted.x.into(), painted.y.into()),
             Affine::IDENTITY,
         ));
         let turn = Affine::rotate(-selection.transform.rotation)
@@ -172,5 +208,4 @@ fn painted_glyph(
         painted.y = position.y as f32;
         painted.transform = GlyphTransform::from_affine(linear);
     }
-    Some(painted)
 }

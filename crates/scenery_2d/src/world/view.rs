@@ -42,6 +42,6 @@ impl World {
     /// [`update`](Self::update).
     pub fn fonts_mut(&mut self) -> &mut FontSystem {
         self.texts_stale = true;
-        self.fonts.get_or_insert_with(FontSystem::default)
+        self.fonts.get_or_insert_with(Box::default)
     }
 }

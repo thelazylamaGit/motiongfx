@@ -78,7 +78,7 @@ pub struct World {
     /// Whether the camera or background changed since `clear_changes`.
     view_changed: bool,
     /// Made when the first text needs laying out.
-    fonts: Option<FontSystem>,
+    fonts: Option<Box<FontSystem>>,
     /// Whether a text may need laying out again: one was added or
     /// written, or fonts were registered.
     texts_stale: bool,

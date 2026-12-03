@@ -1,9 +1,9 @@
 # scenery_2d: storage design (phase 8)
 
-Status: design, 2026-12-03. Phase 8 of [scenery-plan.md](scenery-plan.md):
-build the storage as the real `scenery_2d` crate (no throwaway prototype),
-measure the open questions below, record the decisions here, then migrate
-in phase 9. Nothing is implemented yet.
+Status: storage, shapes and Text implemented, 2026-12-04. Phase 8 of
+[scenery-plan.md](scenery-plan.md). The design sketches below record the
+choices considered; Results records what was implemented. M7 and the
+integration questions in phase 8's exit criteria remain open.
 
 Scenery is built for motion graphics: timeline-driven scenes, custom
 animations and reusable components. Simulations that only step forward
@@ -396,6 +396,110 @@ Still to measure: M7.
 Phase 5 (core's dense sampling plan) is the larger lever for sampling
 cost and is independent of this storage; it can run before, during or
 after phase 8.
+
+## Text decisions (step 0, 2026-12-04)
+
+`Text` stores content, `LayoutStyle`, fill, stroke and stroke width. Its
+private shaped state owns the layout, selection centres and glyph-to-selection
+mapping. `World::update` shapes only after a text write or a font change;
+`LayoutCache` checks content, style and font version before reshaping. Paint
+changes therefore revisit the cache but do not shape again. The sealed
+`Stored::SHAPED` constant marks text writes without adding text work to writes
+of other kinds.
+
+The world's `FontSystem` is created lazily by shaping or `fonts_mut()`. It
+is boxed: on Windows x64 it is 2,112 B, and the world is 1,112 B with the
+pointer rather than reserving that font context inside every world. A world
+without text allocates no font context.
+
+Selections belong to the text row. Overlapping opacities multiply; transforms
+nest with the longest range outside; the last selection's fill wins. Outlines
+use the text's stroke colour and are painted before the fill for each layout
+run. Both passes carry the selections' opacity and transforms. Line alignment
+belongs to `LayoutStyle`; the same alignment anchors the whole block at the
+node position. Source ranges remain tied to their starting content, so seeking
+back to that content restores their effect.
+
+The mapping coalesces adjacent glyphs with the same covering selections into
+spans when layout or selections change. Painting resolves colour and opacity
+once per span. Stationary text uses a glyph iterator without transform work;
+transformed selections use the same spans and apply nested transforms. There
+is no per-frame collection or second layout cache in the painter. The sink
+still receives per-glyph colours and linear transforms in normal glyph runs.
+
+Per-glyph runs and stroked glyph runs are complete in `scenery_render`
+(`9f87289`). Vello conjugates glyph transforms by `FLIP_Y` for its y-up font
+space; Vello CPU takes the y-down transform directly. Existing recorder tests
+cover turn direction. Text parity with `motiongfx_2d` remains bit-identical,
+ignoring font blob IDs and using faded selections to avoid its colour
+interpolation rounding.
+
+### Step 0 instruction counts
+
+WSL Ubuntu, Callgrind/gungraun, 2026-12-04; setup, shaping and freeing the
+world are outside the measured paint frame. The display list has held a
+previous frame. These measure painting, not sampling or GPU rendering.
+
+| Parity frame | `motiongfx_2d` | `scenery_2d` | Change |
+| --- | ---: | ---: | ---: |
+| `texts_500`, warm | 714,106 | 678,577 | -4.98% |
+| `bars_10k`, warm | 4,705,506 | 4,303,648 | -8.54% |
+| `shapes_2k`, warm | 2,501,003 | 1,519,526 | -39.24% |
+| `shapes_2k_cold` | 5,226,834 | 4,432,232 | -15.20% |
+
+The first text measurement was 1,051,119 against 702,988 instructions.
+Span mapping and separate stationary/transformed iterators removed repeated
+selection work and transform checks. Small helper inlining and boxing the
+lazy font context also affect code generation. Use the final same-binary
+comparison above, rather than comparing a new result with the first old count.
+
+Non-text `scenery_2d` A/B against `9f87289`:
+
+| Case | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Paint 10k flat | 3,340,871 | 3,258,398 | -2.47% |
+| Paint 10k nested | 964,105 | 924,136 | -4.15% |
+| Paint 1k active of 100k | 477,871 | 473,898 | -0.83% |
+| Update 10k nested | 1,662,223 | 1,652,566 | -0.58% |
+| Write/update 10k of 100k | 3,143,679 | 3,196,841 | +1.69% |
+| Remove/add 1k of 10k | 1,763,569 | 1,782,904 | +1.10% |
+| Hide/show 1k of 10k | 527,642 | 527,670 | +0.005% |
+
+Painting meets the comparison with `motiongfx_2d`, including text. A blanket
+claim that every non-text operation stayed as fast is **not confirmed**:
+write/update and churn still cost more, and even the 28 extra seek
+instructions are real. The font context no longer moves inline with the
+world, and the text-shaping body is separate from the normal update path.
+The remaining differences need further profiling if zero regression in all
+non-text operations is required; they are not wall-clock noise. No storage
+semantics were changed to win a benchmark.
+
+Reproduce from PowerShell (the extra Vello recorder is needed to resolve
+`motiongfx_2d`'s dev-dependency manifest):
+
+```powershell
+wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh text - scripts/callgrind/scenery_2d_vs_motiongfx_2d motiongfx motiongfx_interp motiongfx_authoring motiongfx_2d peniko_motiongfx scenery_text scenery_render scenery_render_vello scenery_2d'
+wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh text-shape-regression 9f87289 scripts/callgrind/scenery_2d scenery_2d scenery_render scenery_text'
+```
+
+The login shell finds Cargo and gungraun. Git Bash additionally needs
+`MSYS_NO_PATHCONV=1`. A bare `GUNGRAUN_ARGS=texts_500` selected zero cases
+with this runner, so the final measurement ran all eight parity cases.
+Neither windows nor audio were checked by a person.
+
+### Later: write-on
+
+Leave room for Manim's `Write`; no example currently needs it. Add `write:
+f64` (0..1) to both Text and Selection so words can be written with pauses.
+Stagger glyph progress in source order: trace the outline over the first half,
+then fade in the fill over the second half. Fully written glyphs stay on the
+normal glyph-run path.
+
+Partly written glyphs would use a new
+`scenery_text::glyph_outline(font, coords, id) -> Option<BezPath>`, backed by
+skrifa (already a Parley dependency). Cache outlines in the painter by font,
+glyph and normalized coordinates, trim with `geometry::trace_range`, and send
+them through `Sink::path`. This is a design note, not an implemented API.
 
 ## Exit criteria
 
