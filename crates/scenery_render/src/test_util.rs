@@ -9,7 +9,10 @@ use kurbo::{
 };
 use peniko::{Color, FontData};
 
-use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+use crate::{
+    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    StrokePaint,
+};
 
 /// Whether [`frame`] paints a glyph run. Some backends parse the font
 /// while recording, so their tests need a real font or no glyphs.
@@ -78,27 +81,31 @@ pub fn frame(sink: &mut impl Sink, font: &FontData, glyphs: Glyphs) {
         },
     );
     if let Glyphs::With = glyphs {
+        let run = GlyphRun {
+            transform: spin,
+            font,
+            font_size: 18.0,
+            normalized_coords: &[3, -7],
+            style: GlyphStyle::Fill,
+        };
+        let tilted = Glyph {
+            transform: GlyphTransform::from_affine(
+                Affine::rotate(0.3) * Affine::scale(1.2),
+            ),
+            ..Glyph::new(9, 11.5, 0.0, Color::from_rgb8(255, 134, 47))
+        };
+        let glyphs = [
+            Glyph::new(5, 0.0, 0.0, Color::WHITE),
+            tilted,
+            Glyph::new(7, 20.0, 0.0, Color::WHITE),
+        ];
+        sink.glyphs(run, glyphs.into_iter());
         sink.glyphs(
             GlyphRun {
-                transform: spin,
-                font,
-                font_size: 18.0,
-                normalized_coords: &[3, -7],
-                brush: Color::WHITE,
+                style: GlyphStyle::Stroke(&outline),
+                ..run
             },
-            [
-                Glyph {
-                    id: 5,
-                    x: 0.0,
-                    y: 0.0,
-                },
-                Glyph {
-                    id: 9,
-                    x: 11.5,
-                    y: 0.0,
-                },
-            ]
-            .into_iter(),
+            glyphs.into_iter(),
         );
     }
 }

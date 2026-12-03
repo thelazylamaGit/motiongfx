@@ -8,7 +8,7 @@ use kurbo::{
 };
 use peniko::{Color, FontData};
 
-use crate::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+use crate::{Glyph, GlyphRun, GlyphStyle, Paint, Sink, StrokePaint};
 
 /// A frame recorded as one vector per primitive kind, plus side tables for
 /// data whose size varies (stroke styles, outline path elements, shared
@@ -48,6 +48,7 @@ pub struct DisplayList {
     paths: Vec<PathItem>,
     glyph_runs: Vec<GlyphsItem>,
     strokes: Vec<(Stroke, Color)>,
+    glyph_strokes: Vec<Stroke>,
     elements: Vec<PathEl>,
     geometries: Vec<Arc<BezPath>>,
     fonts: Vec<FontData>,
@@ -214,7 +215,8 @@ struct PathItem {
 struct GlyphsItem {
     transform: Affine,
     font_size: f32,
-    brush: Color,
+    /// Into `glyph_strokes`, if the run is stroked.
+    stroke: Option<u32>,
     font: u32,
     coords: Span,
     glyphs: Span,
@@ -270,6 +272,7 @@ impl DisplayList {
             paths,
             glyph_runs,
             strokes,
+            glyph_strokes,
             elements,
             geometries,
             fonts,
@@ -284,6 +287,7 @@ impl DisplayList {
         paths.clear();
         glyph_runs.clear();
         strokes.clear();
+        glyph_strokes.clear();
         elements.clear();
         geometries.clear();
         fonts.clear();
@@ -377,7 +381,12 @@ impl DisplayList {
                             &self.coords,
                             item.coords,
                         ),
-                        brush: item.brush,
+                        style: match item.stroke {
+                            Some(i) => GlyphStyle::Stroke(
+                                &self.glyph_strokes[i as usize],
+                            ),
+                            None => GlyphStyle::Fill,
+                        },
                     },
                     glyphs: slice(&self.glyphs, item.glyphs),
                 }
@@ -510,6 +519,14 @@ impl Sink for DisplayList {
         let font = next_index(&self.fonts);
         self.fonts.push(run.font.clone());
         let coords = extend(&mut self.coords, run.normalized_coords);
+        let stroke = match run.style {
+            GlyphStyle::Fill => None,
+            GlyphStyle::Stroke(style) => {
+                let index = next_index(&self.glyph_strokes);
+                self.glyph_strokes.push(style.clone());
+                Some(index)
+            }
+        };
         let start = next_index(&self.glyphs);
         self.glyphs.extend(glyphs);
         let glyphs = Span {
@@ -520,7 +537,7 @@ impl Sink for DisplayList {
         self.glyph_runs.push(GlyphsItem {
             transform: run.transform,
             font_size: run.font_size,
-            brush: run.brush,
+            stroke,
             font,
             coords,
             glyphs,

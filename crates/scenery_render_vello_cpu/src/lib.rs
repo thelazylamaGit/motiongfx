@@ -14,7 +14,10 @@ use vello_cpu::{
     TargetInit,
 };
 
-use scenery_render::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+use scenery_render::{
+    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    StrokePaint,
+};
 
 /// Vello's tolerance for flattening curved shapes into path segments, used
 /// here too so both backends draw the same outlines.
@@ -234,23 +237,57 @@ impl Sink for Renderer {
         run: GlyphRun<'_>,
         glyphs: impl Iterator<Item = Glyph> + Clone,
     ) {
+        if let GlyphStyle::Stroke(stroke) = run.style {
+            self.context.set_stroke(stroke.clone());
+        }
         self.context.set_transform(run.transform);
-        self.context.set_paint(run.brush);
-        // A glyph that fails to render (an unreadable outline) is skipped,
-        // as Vello's GPU renderer skips it; the rest of the run still draws.
-        let _skipped = self
-            .context
-            .glyph_run(&mut self.resources, run.font)
-            .font_size(run.font_size)
-            .normalized_coords(run.normalized_coords)
-            // Vello doesn't hint glyphs; matching it keeps both backends'
-            // text the same shape.
-            .hint(false)
-            .fill_glyphs(glyphs.map(|glyph| vello_cpu::Glyph {
-                id: glyph.id,
-                x: glyph.x,
-                y: glyph.y,
-            }));
+        // One colour and glyph transform per draw, so the run is drawn in
+        // stretches of glyphs that share both.
+        let mut rest = glyphs.peekable();
+        loop {
+            let stretch = rest.clone();
+            let Some(first) = rest.next() else { break };
+            let mut len = 1;
+            while rest
+                .next_if(|glyph| {
+                    glyph.color == first.color
+                        && glyph.transform == first.transform
+                })
+                .is_some()
+            {
+                len += 1;
+            }
+            self.context.set_paint(first.color);
+            let mut builder = self
+                .context
+                .glyph_run(&mut self.resources, run.font)
+                .font_size(run.font_size)
+                .normalized_coords(run.normalized_coords)
+                // Vello doesn't hint glyphs; matching it keeps both
+                // backends' text the same shape.
+                .hint(false);
+            // Unlike Vello, this applies the glyph transform in the run's
+            // space, after flipping the outline, so it is passed as is.
+            if first.transform != GlyphTransform::IDENTITY {
+                builder =
+                    builder.glyph_transform(first.transform.affine());
+            }
+            let glyphs =
+                stretch.take(len).map(|glyph| vello_cpu::Glyph {
+                    id: glyph.id,
+                    x: glyph.x,
+                    y: glyph.y,
+                });
+            // A glyph that fails to render (an unreadable outline) is
+            // skipped, as Vello's GPU renderer skips it; the rest of the
+            // run still draws.
+            let _skipped = match run.style {
+                GlyphStyle::Fill => builder.fill_glyphs(glyphs),
+                GlyphStyle::Stroke(_) => {
+                    builder.stroke_glyphs(glyphs)
+                }
+            };
+        }
     }
 }
 
@@ -301,6 +338,64 @@ mod tests {
                 .data_as_u8_slice()
                 .chunks(4)
                 .all(|p| p == [0, 0, 0, 255])
+        );
+    }
+
+    /// The centre of the ink in `pixels`, by coverage over `BACKGROUND`.
+    fn ink_centre(pixels: &[u8], width: u16) -> (f64, f64) {
+        let (mut sum, mut x, mut y) = (0.0, 0.0, 0.0);
+        for (index, px) in pixels.chunks(4).enumerate() {
+            let ink = f64::from(px[0].abs_diff(BACKGROUND[0]));
+            sum += ink;
+            x += ink * ((index % usize::from(width)) as f64 + 0.5);
+            y += ink * ((index / usize::from(width)) as f64 + 0.5);
+        }
+        assert!(sum > 0.0, "nothing was drawn");
+        (x / sum, y / sum)
+    }
+
+    /// A glyph's transform turns it about its origin in the run's space
+    /// (y down), as `GlyphTransform` documents.
+    #[test]
+    fn a_glyph_turns_about_its_origin() {
+        let font = FontData::new(
+            Blob::new(Arc::new(
+                include_bytes!(
+                    "../../scenery_text/fonts/FiraSans-Regular.ttf"
+                )
+                .to_vec(),
+            )),
+            0,
+        );
+        let origin = (40.0, 40.0);
+        let centre = |transform: Affine| {
+            let mut renderer = Renderer::new(80, 80);
+            renderer.glyphs(
+                GlyphRun {
+                    transform: Affine::translate(origin),
+                    font: &font,
+                    font_size: 30.0,
+                    normalized_coords: &[],
+                    style: GlyphStyle::Fill,
+                },
+                [Glyph {
+                    transform: GlyphTransform::from_affine(transform),
+                    ..Glyph::new(36, 0.0, 0.0, Color::WHITE)
+                }]
+                .into_iter(),
+            );
+            let pixmap = renderer
+                .render_to_pixmap(Color::from_rgba8(10, 20, 30, 255));
+            let (x, y) = ink_centre(pixmap.data_as_u8_slice(), 80);
+            (x - origin.0, y - origin.1)
+        };
+        let (x, y) = centre(Affine::IDENTITY);
+        let (tx, ty) =
+            centre(Affine::rotate(std::f64::consts::FRAC_PI_2));
+        assert!(y < -3.0, "an upright glyph sits above its baseline");
+        assert!(
+            (tx + y).abs() < 1.0 && (ty - x).abs() < 1.0,
+            "({x}, {y}) turned to ({tx}, {ty})"
         );
     }
 }

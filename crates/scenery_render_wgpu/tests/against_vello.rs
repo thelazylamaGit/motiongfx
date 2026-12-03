@@ -512,3 +512,69 @@ fn an_overlay_draws_on_top() {
     assert_eq!(difference.wrong, 0, "{difference:?}");
     assert!(difference.mean < 1.0, "{difference:?}");
 }
+
+/// The centre of the ink in `pixels`, by red difference from the
+/// background.
+fn ink_centre(pixels: &[u8]) -> (f64, f64) {
+    let background = BACKGROUND.to_rgba8().r;
+    let (mut sum, mut x, mut y) = (0.0, 0.0, 0.0);
+    for (index, px) in pixels.chunks(4).enumerate() {
+        let ink = f64::from(px[0].abs_diff(background));
+        sum += ink;
+        x += ink * (f64::from(index as u32 % WIDTH) + 0.5);
+        y += ink * (f64::from(index as u32 / WIDTH) + 0.5);
+    }
+    assert!(sum > 0.0, "nothing was drawn");
+    (x / sum, y / sum)
+}
+
+/// A glyph's transform turns it about its origin in the run's space (y
+/// down) on the GPU too, where Vello applies it in the font's space.
+#[test]
+fn a_glyph_turns_about_its_origin() {
+    use scenery_render::{
+        Glyph, GlyphRun, GlyphStyle, GlyphTransform,
+    };
+    let Some(mut gpu) = gpu() else {
+        eprintln!("glyph transform: skipped, no GPU adapter");
+        return;
+    };
+    let font = peniko::FontData::new(
+        peniko::Blob::new(Arc::new(
+            include_bytes!(
+                "../../scenery_text/fonts/FiraSans-Regular.ttf"
+            )
+            .to_vec(),
+        )),
+        0,
+    );
+    let origin = (160.0, 100.0);
+    let mut centre = |transform: Affine| {
+        let mut list = DisplayList::new();
+        list.glyphs(
+            GlyphRun {
+                transform: Affine::translate(origin),
+                font: &font,
+                font_size: 60.0,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+            },
+            [Glyph {
+                transform: GlyphTransform::from_affine(transform),
+                ..Glyph::new(36, 0.0, 0.0, Color::WHITE)
+            }]
+            .into_iter(),
+        );
+        let (_, theirs) = both(&mut gpu, &list);
+        let (x, y) = ink_centre(&theirs);
+        (x - origin.0, y - origin.1)
+    };
+    let (x, y) = centre(Affine::IDENTITY);
+    let (tx, ty) =
+        centre(Affine::rotate(std::f64::consts::FRAC_PI_2));
+    assert!(y < -5.0, "an upright glyph sits above its baseline");
+    assert!(
+        (tx + y).abs() < 1.5 && (ty - x).abs() < 1.5,
+        "({x}, {y}) turned to ({tx}, {ty})"
+    );
+}

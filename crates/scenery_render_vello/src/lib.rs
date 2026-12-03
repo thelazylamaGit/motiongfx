@@ -7,9 +7,12 @@ use std::sync::Arc;
 use kurbo::{
     Affine, BezPath, Circle, Line, PathEl, RoundedRect, Shape,
 };
-use peniko::Fill;
+use peniko::{Fill, StyleRef};
 
-use scenery_render::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+use scenery_render::{
+    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    StrokePaint,
+};
 
 /// A [`Sink`] that records each item into a `vello::Scene` as it arrives,
 /// after what the scene already holds.
@@ -146,21 +149,52 @@ impl Sink for Recorder<'_> {
         run: GlyphRun<'_>,
         glyphs: impl Iterator<Item = Glyph> + Clone,
     ) {
-        self.scene
-            .draw_glyphs(run.font)
-            .font_size(run.font_size)
-            .normalized_coords(run.normalized_coords)
-            .transform(run.transform)
-            .brush(run.brush)
-            .draw(
-                Fill::NonZero,
-                glyphs.map(|glyph| vello::Glyph {
-                    id: glyph.id,
-                    x: glyph.x,
-                    y: glyph.y,
-                }),
-            );
+        let style: StyleRef<'_> = match run.style {
+            GlyphStyle::Fill => Fill::NonZero.into(),
+            GlyphStyle::Stroke(stroke) => stroke.into(),
+        };
+        // Vello takes one colour and glyph transform per draw, so the run
+        // is drawn in stretches of glyphs that share both.
+        let mut rest = glyphs.peekable();
+        loop {
+            let stretch = rest.clone();
+            let Some(first) = rest.next() else { break };
+            let mut len = 1;
+            while rest
+                .next_if(|glyph| {
+                    glyph.color == first.color
+                        && glyph.transform == first.transform
+                })
+                .is_some()
+            {
+                len += 1;
+            }
+            self.scene
+                .draw_glyphs(run.font)
+                .font_size(run.font_size)
+                .normalized_coords(run.normalized_coords)
+                .transform(run.transform)
+                .glyph_transform(glyph_transform(first.transform))
+                .brush(first.color)
+                .draw(
+                    style,
+                    stretch.take(len).map(|glyph| vello::Glyph {
+                        id: glyph.id,
+                        x: glyph.x,
+                        y: glyph.y,
+                    }),
+                );
+        }
     }
+}
+
+/// `transform` as Vello applies it: to the outline in the font's own
+/// space, y up, before flipping it into the run's.
+fn glyph_transform(transform: GlyphTransform) -> Option<Affine> {
+    (transform != GlyphTransform::IDENTITY).then(|| {
+        let flip = Affine::FLIP_Y;
+        flip * transform.affine() * flip
+    })
 }
 
 #[cfg(test)]
@@ -199,5 +233,66 @@ mod tests {
         assert_eq!(a.draw_data, b.draw_data);
         assert_eq!(a.transforms, b.transforms);
         assert_eq!(a.styles, b.styles);
+    }
+
+    /// A run is drawn in one Vello glyph run per stretch of glyphs that
+    /// share a colour and transform, and the transform is flipped into
+    /// the font's space.
+    #[test]
+    fn runs_split_where_colour_or_transform_changes() {
+        let font = FontData::new(
+            Blob::new(Arc::new(
+                include_bytes!(
+                    "../../scenery_text/fonts/FiraSans-Regular.ttf"
+                )
+                .to_vec(),
+            )),
+            0,
+        );
+        let orange = peniko::Color::from_rgb8(255, 134, 47);
+        let white = peniko::Color::WHITE;
+        let turned = Glyph {
+            transform: GlyphTransform::from_affine(Affine::rotate(
+                0.5,
+            )),
+            ..Glyph::new(36, 30.0, 0.0, white)
+        };
+        let glyphs = [
+            Glyph::new(36, 0.0, 0.0, white),
+            Glyph::new(37, 10.0, 0.0, white),
+            Glyph::new(38, 20.0, 0.0, orange),
+            turned,
+            turned,
+        ];
+        let mut scene = vello::Scene::new();
+        Recorder::new(&mut scene).glyphs(
+            GlyphRun {
+                transform: Affine::IDENTITY,
+                font: &font,
+                font_size: 16.0,
+                normalized_coords: &[],
+                style: GlyphStyle::Fill,
+            },
+            glyphs.into_iter(),
+        );
+        let runs = &scene.encoding().resources.glyph_runs;
+        let lengths: Vec<_> =
+            runs.iter().map(|run| run.glyphs.len()).collect();
+        assert_eq!(lengths, [2, 1, 2]);
+        let expected =
+            Affine::FLIP_Y * Affine::rotate(0.5) * Affine::FLIP_Y;
+        let actual = runs[2]
+            .glyph_transform
+            .expect("the turned glyphs have a transform")
+            .to_kurbo();
+        for (a, e) in
+            actual.as_coeffs().iter().zip(expected.as_coeffs())
+        {
+            assert!(
+                (a - e).abs() < 1e-6,
+                "{actual:?} != {expected:?}"
+            );
+        }
+        assert!(runs[0].glyph_transform.is_none());
     }
 }

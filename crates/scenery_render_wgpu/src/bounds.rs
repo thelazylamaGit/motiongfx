@@ -5,17 +5,30 @@
 //! under something it should cover.
 
 use kurbo::{Affine, PathEl, Point, Rect, Shape, Stroke};
-use scenery_render::{Item, Paint, StrokePaint};
+use scenery_render::{
+    GlyphStyle, GlyphTransform, Item, Paint, StrokePaint,
+};
 
 /// How far past its outline a stroke can reach: half its width, or as far
 /// as its sharpest join's miter allows.
 fn stroke_reach(stroke: Option<StrokePaint<'_>>) -> f64 {
-    stroke.map_or(0.0, |stroke| {
-        let Stroke {
-            width, miter_limit, ..
-        } = *stroke.style;
-        width * 0.5 * miter_limit.max(std::f64::consts::SQRT_2)
-    })
+    stroke.map_or(0.0, |stroke| style_reach(stroke.style))
+}
+
+fn style_reach(style: &Stroke) -> f64 {
+    let Stroke {
+        width, miter_limit, ..
+    } = *style;
+    width * 0.5 * miter_limit.max(std::f64::consts::SQRT_2)
+}
+
+/// The most `transform` lengthens any vector: its largest singular value.
+fn stretch(transform: GlyphTransform) -> f64 {
+    let [a, b, c, d] = transform.0.map(f64::from);
+    let sum = a * a + b * b + c * c + d * d;
+    let det = a * d - b * c;
+    ((sum + (sum * sum - 4.0 * det * det).max(0.0).sqrt()) / 2.0)
+        .sqrt()
 }
 
 fn paint_reach(paint: Paint<'_>) -> f64 {
@@ -103,7 +116,19 @@ pub(crate) fn screen_bounds(item: &Item<'_>) -> Option<Rect> {
             let origins = glyphs.iter().map(|glyph| {
                 Point::new(glyph.x.into(), glyph.y.into())
             });
-            let reach = f64::from(run.font_size) * GLYPH_REACH_EMS;
+            let stroke = match run.style {
+                GlyphStyle::Fill => 0.0,
+                GlyphStyle::Stroke(style) => style_reach(style),
+            };
+            // A transformed glyph turns and scales about its origin, so
+            // the most any glyph stretches bounds them all.
+            let stretch = glyphs
+                .iter()
+                .map(|glyph| stretch(glyph.transform))
+                .fold(1.0, f64::max);
+            let reach = (f64::from(run.font_size) * GLYPH_REACH_EMS
+                + stroke)
+                * stretch;
             on_screen(run.transform, points_box(origins)?, reach)
         }
         _ => return None,
@@ -211,14 +236,9 @@ mod tests {
                     font: &font,
                     font_size: 10.0,
                     normalized_coords: &[],
-                    brush: Color::WHITE,
+                    style: GlyphStyle::Fill,
                 },
-                [Glyph {
-                    id: 1,
-                    x: 0.0,
-                    y: 0.0,
-                }]
-                .into_iter(),
+                [Glyph::new(1, 0.0, 0.0, Color::WHITE)].into_iter(),
             );
         })
         .expect("bounded");
@@ -226,5 +246,32 @@ mod tests {
         // edge, so check just inside it).
         assert!(bounds.contains(Point::new(30.0, 30.0)));
         assert!(bounds.contains(Point::new(69.9, 69.9)));
+    }
+
+    #[test]
+    fn a_scaled_glyph_widens_its_runs_bounds() {
+        let font = FontData::new(Blob::new(Arc::new([0u8; 4])), 0);
+        let bounds = bounds_of(|list| {
+            list.glyphs(
+                GlyphRun {
+                    transform: Affine::translate((50.0, 50.0)),
+                    font: &font,
+                    font_size: 10.0,
+                    normalized_coords: &[],
+                    style: GlyphStyle::Fill,
+                },
+                [Glyph {
+                    transform: GlyphTransform::from_affine(
+                        Affine::rotate(1.0) * Affine::scale(3.0),
+                    ),
+                    ..Glyph::new(1, 0.0, 0.0, Color::WHITE)
+                }]
+                .into_iter(),
+            );
+        })
+        .expect("bounded");
+        // Three times two ems either side.
+        assert!(bounds.contains(Point::new(-9.9, -9.9)));
+        assert!(bounds.contains(Point::new(109.9, 109.9)));
     }
 }

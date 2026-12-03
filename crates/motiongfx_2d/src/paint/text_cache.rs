@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use kurbo::Affine;
 use peniko::Color;
-use scenery_render::{Glyph, GlyphRun, Sink};
+use scenery_render::{Glyph, GlyphRun, GlyphStyle, Sink};
 use scenery_text::{FontSystem, LayoutCache, LayoutStyle};
 
 use crate::{Text, TextAlign, TextSelection};
@@ -141,39 +141,26 @@ impl TextLayout {
             ));
 
         for (run, spans) in layout.runs.iter().zip(&self.spans) {
-            // Resolve changing paint per span, without repeating source-range
-            // matching. Equal adjacent colors still share one glyph run.
-            let mut start = 0;
-            while start < spans.len() {
-                let color =
-                    paint(text, spans[start].selection, selections);
-                let mut end = start + 1;
-                while end < spans.len()
-                    && paint(text, spans[end].selection, selections)
-                        == color
-                {
-                    end += 1;
-                }
-                if color.components[3] > 0.0 {
-                    sink.glyphs(
-                        GlyphRun {
-                            transform,
-                            font: &run.font,
-                            font_size: run.font_size,
-                            normalized_coords: &run.normalized_coords,
-                            brush: color,
-                        },
-                        run.glyphs[spans[start].glyphs.start
-                            ..spans[end - 1].glyphs.end]
-                            .iter()
-                            .map(|g| Glyph {
-                                id: g.id,
-                                x: g.x,
-                                y: g.y,
-                            }),
-                    );
-                }
-                start = end;
+            // Colours are resolved per span, without repeating source-range
+            // matching; glyphs a selection hides entirely are left out.
+            let glyphs = spans.iter().flat_map(|span| {
+                let color = paint(text, span.selection, selections);
+                run.glyphs[span.glyphs.clone()]
+                    .iter()
+                    .filter(move |_| color.components[3] > 0.0)
+                    .map(move |g| Glyph::new(g.id, g.x, g.y, color))
+            });
+            if glyphs.clone().next().is_some() {
+                sink.glyphs(
+                    GlyphRun {
+                        transform,
+                        font: &run.font,
+                        font_size: run.font_size,
+                        normalized_coords: &run.normalized_coords,
+                        style: GlyphStyle::Fill,
+                    },
+                    glyphs,
+                );
             }
         }
     }

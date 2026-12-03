@@ -38,4 +38,7 @@ mod sink;
 pub mod test_util;
 
 pub use display_list::{DisplayList, Item};
-pub use sink::{Glyph, GlyphRun, Paint, Sink, StrokePaint};
+pub use sink::{
+    Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
+    StrokePaint,
+};
