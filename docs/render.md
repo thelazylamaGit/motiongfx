@@ -2,9 +2,9 @@
 
 Status: phase 7a done (2026-12-02); 7b steps 1 (the sink), 1b (the CPU
 backend), 2a (the plan), 2b (the GPU side, overlap ordering, the winit
-host) and the first measurements (step 5) done (2026-12-03). The wgpu
-backend wins or ties on every scene measured; whether it becomes the
-host's default is next. Phase 7 of
+host), 4 (the editor) and 5 (measurements) done (2026-12-03). The wgpu
+backend wins or ties on every scene measured and is the default in both
+hosts. Phase 7 of
 [scenery-plan.md](scenery-plan.md).
 
 `scenery_render` describes what a 2D frame draws and draws it. It replaced
@@ -339,9 +339,30 @@ Three fixes came out of the first run:
 A first attempt timed the GPU between timestamps written before and after
 each frame, but the GPU idles between them while the CPU prepares the
 frame, so it measured CPU and GPU together; the bench measures throughput
-instead. GPU-only times per pass, with `wgpu-profiler` or timestamps
-inside our passes, remain to do, as does a frame of a real example (the
-sorting scene) and instruction counts for the CPU side.
+instead.
+
+**A real scene.** The `sorting` bench in `vello_winit_example` (groups
+`frame` and `frame_cpu`) draws the sorting example's middle frame at
+1920×1080, and draws its instanced shapes alone and its Vello content
+alone to split the cost, since per-pass GPU timing would need
+instrumentation inside Vello. `Renderer::stats` reports the split: 64
+instances and two Vello items (the title and subtitle, glyph runs) in
+one run each, no scratch texture.
+
+| Sorting frame | Frame | CPU |
+| --- | --- | --- |
+| Vello alone | 0.333 ms | 0.243 ms |
+| wgpu backend | 0.325 ms | 0.288 ms |
+| its 64 shapes alone | 0.036 ms | 0.042 ms |
+| its two lines of text alone | 0.308 ms | 0.215 ms |
+
+Nearly all of the frame is Vello's fixed cost per render (its compute
+dispatches and uploads), paid here for two lines of static text; the
+shapes cost a tenth of it. A small scene costs the same either way, well
+inside a frame's budget, so neither cheaper Vello runs nor smaller
+scratch textures are needed now (this frame has no scratch run). If
+they become needed, caching the static run would take this frame to
+about 0.04 ms.
 
 **Against Vello** (`tests/against_vello.rs`, this machine's GPU, 320×200):
 every kind and option, alone and under and over Vello content, differs
@@ -381,7 +402,9 @@ rules out; `naga_oil` would tie us to wgpu's exact naga version.
   the wgpu backend becomes generic over a small rasteriser trait.
 - **Caching unchanged Vello runs:** keep a run's scratch texture while its
   items are unchanged, so static text costs one composite and no Vello
-  work.
+  work. Measured worth up to about 0.3 ms a frame (Vello's fixed cost per
+  render; see the sorting frame above), which matters only when many
+  previews or very high frame rates add it up.
 - **Text:** layout and shaping stay on Parley. Rendering stays vector
   (Vello) by default, exact under any animation, with static runs cached.
   Distance-field (MSDF) glyphs as an instanced kind for heavy or many

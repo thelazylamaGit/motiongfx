@@ -24,3 +24,7 @@ the frame are skipped, and a frame can carry a Vello overlay drawn last
 in each shape's own space: boxes by exact per-axis coverage, round edges
 along their normals. `tests/against_vello.rs` compares every kind with
 Vello on the machine's GPU (skipped without one).
+
+To see what a scene costs and why, `draws_instanced(item)` says which
+pipeline draws an item, and `Renderer::stats()` how the last frame was
+split: instances, Vello items, runs, and runs through the scratch texture.

@@ -162,6 +162,11 @@ impl Plan {
         &self.vector_items[range.start as usize..range.end as usize]
     }
 
+    /// How many items Vello draws, over every run.
+    pub fn vector_item_count(&self) -> usize {
+        self.vector_items.len()
+    }
+
     /// The runs, in drawing order.
     pub fn runs(&self) -> &[Run] {
         &self.runs

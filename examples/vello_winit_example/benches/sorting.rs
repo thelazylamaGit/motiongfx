@@ -10,6 +10,13 @@
 //!   * `seek`: 64 jumps to seeded random times. Throughput is per seek.
 //!   * `encode`: the renderer recording one frame into a `vello::Scene`
 //!     (CPU only; no GPU work), at a time mid-way through the scene.
+//!   * `frame` and `frame_cpu`: drawing that frame at 1920×1080 on this
+//!     machine's GPU, with Vello alone and with the wgpu backend. `frame`
+//!     draws frames back to back and waits once, so it is the cost per
+//!     frame of whichever of the CPU and GPU is slower; `frame_cpu` waits
+//!     after each frame and times only the drawing call. `wgpu_shapes` and
+//!     `wgpu_vector` draw only the frame's instanced shapes or only its
+//!     Vello content, to show where the wgpu backend's time goes.
 //!
 //! `play` against `encode` shows how much of a frame's CPU time sampling
 //! takes, which bounds what a faster sampler can save.
@@ -28,7 +35,13 @@ use criterion::{
 use motiongfx_2d::Painter;
 use motiongfx_2d::View;
 use motiongfx_2d::{CompiledScene, Size};
+use scenery_render::DisplayList;
 use scenery_render_vello::Recorder;
+use scenery_render_wgpu::{
+    Frame, Renderer, TARGET_FORMAT, Target, draws_instanced,
+};
+use vello::peniko::Color;
+use vello::wgpu;
 
 #[allow(dead_code, reason = "only `build_animation` is used here")]
 #[path = "../examples/sorting.rs"]
@@ -165,5 +178,225 @@ fn bench_sample(c: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, bench_build, bench_sample);
+/// The frame `frame` draws, in device pixels.
+const WIDTH: u32 = 1920;
+const HEIGHT: u32 = 1080;
+
+struct Gpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    vello: vello::Renderer,
+    view: wgpu::TextureView,
+}
+
+impl Gpu {
+    fn new() -> Option<Self> {
+        let instance = wgpu::Instance::new(
+            wgpu::InstanceDescriptor::new_without_display_handle(),
+        );
+        let adapter =
+            pollster::block_on(instance.request_adapter(
+                &wgpu::RequestAdapterOptions::default(),
+            ))
+            .ok()?;
+        let (device, queue) = pollster::block_on(
+            adapter
+                .request_device(&wgpu::DeviceDescriptor::default()),
+        )
+        .ok()?;
+        let vello = vello::Renderer::new(
+            &device,
+            vello::RendererOptions {
+                use_cpu: false,
+                antialiasing_support: vello::AaSupport::area_only(),
+                num_init_threads: None,
+                pipeline_cache: None,
+            },
+        )
+        .ok()?;
+        let texture =
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("frame"),
+                size: wgpu::Extent3d {
+                    width: WIDTH,
+                    height: HEIGHT,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: TARGET_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::STORAGE_BINDING,
+                view_formats: &[],
+            });
+        let view = texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        Some(Self {
+            device,
+            queue,
+            vello,
+            view,
+        })
+    }
+
+    fn wait(&self) {
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            })
+            .expect("the GPU finishes");
+    }
+}
+
+/// A way of drawing a display list, keeping what a host would keep
+/// between frames.
+#[allow(clippy::large_enum_variant, reason = "a few, made once")]
+enum Drawer {
+    Vello(vello::Scene),
+    Wgpu(Renderer),
+}
+
+impl Drawer {
+    fn draw(
+        &mut self,
+        gpu: &mut Gpu,
+        list: &DisplayList,
+        background: Color,
+    ) {
+        match self {
+            Drawer::Vello(scene) => {
+                scene.reset();
+                list.replay(&mut Recorder::new(scene));
+                gpu.vello
+                    .render_to_texture(
+                        &gpu.device,
+                        &gpu.queue,
+                        scene,
+                        &gpu.view,
+                        &vello::RenderParams {
+                            base_color: background,
+                            width: WIDTH,
+                            height: HEIGHT,
+                            antialiasing_method:
+                                vello::AaConfig::Area,
+                        },
+                    )
+                    .expect("vello draws");
+            }
+            Drawer::Wgpu(renderer) => renderer
+                .render(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut gpu.vello,
+                    Frame {
+                        list,
+                        background,
+                        overlay: None,
+                    },
+                    Target {
+                        view: &gpu.view,
+                        width: WIDTH,
+                        height: HEIGHT,
+                    },
+                )
+                .expect("the wgpu backend draws"),
+        }
+    }
+}
+
+/// The items of `list` the shape pipeline draws (`instanced`) or the rest.
+fn split(list: &DisplayList, instanced: bool) -> DisplayList {
+    let mut kept = DisplayList::new();
+    for item in list.items() {
+        if draws_instanced(&item) == instanced {
+            item.replay(&mut kept);
+        }
+    }
+    kept
+}
+
+fn bench_frame(c: &mut Criterion) {
+    let Some(mut gpu) = Gpu::new() else {
+        eprintln!("no GPU adapter; `frame` not measured");
+        return;
+    };
+    for (name, build) in scenes() {
+        let mut animation = build();
+        animation.sample(animation.duration() / 2);
+        let background = *animation.background();
+        let size = Size::new(1280.0, 720.0);
+        let view = View {
+            viewport: size,
+            canvas: size,
+            scale_factor: f64::from(WIDTH) / size.width,
+        };
+        let mut list = DisplayList::new();
+        Painter::default().paint(&animation, view, &mut list);
+        let shapes = split(&list, true);
+        let vector = split(&list, false);
+
+        let mut wgpu = Drawer::Wgpu(Renderer::new(&gpu.device));
+        wgpu.draw(&mut gpu, &list, background);
+        if let Drawer::Wgpu(renderer) = &wgpu {
+            eprintln!("{name}: {:?}", renderer.stats());
+        }
+
+        let mut drawers = [
+            ("vello", Drawer::Vello(vello::Scene::new()), &list),
+            ("wgpu", wgpu, &list),
+            (
+                "wgpu_shapes",
+                Drawer::Wgpu(Renderer::new(&gpu.device)),
+                &shapes,
+            ),
+            (
+                "wgpu_vector",
+                Drawer::Wgpu(Renderer::new(&gpu.device)),
+                &vector,
+            ),
+        ];
+
+        let mut group = c.benchmark_group("frame");
+        for (backend, drawer, list) in &mut drawers {
+            group.bench_function(
+                BenchmarkId::new(name, *backend),
+                |b| {
+                    b.iter_custom(|iterations| {
+                        let begin = Instant::now();
+                        for _ in 0..iterations {
+                            drawer.draw(&mut gpu, list, background);
+                        }
+                        gpu.wait();
+                        begin.elapsed()
+                    })
+                },
+            );
+        }
+        group.finish();
+
+        let mut group = c.benchmark_group("frame_cpu");
+        for (backend, drawer, list) in &mut drawers {
+            group.bench_function(
+                BenchmarkId::new(name, *backend),
+                |b| {
+                    b.iter_custom(|iterations| {
+                        let mut timed = Duration::ZERO;
+                        for _ in 0..iterations {
+                            let begin = Instant::now();
+                            drawer.draw(&mut gpu, list, background);
+                            timed += begin.elapsed();
+                            gpu.wait();
+                        }
+                        timed
+                    })
+                },
+            );
+        }
+        group.finish();
+    }
+}
+
+criterion_group!(benches, bench_build, bench_sample, bench_frame);
 criterion_main!(benches);

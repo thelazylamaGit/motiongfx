@@ -105,6 +105,30 @@ pub struct Renderer {
     scene: vello::Scene,
     /// The target size the shape pipeline's uniform holds.
     uploaded_size: Option<(u32, u32)>,
+    /// Whether the last frame was drawn by Vello alone.
+    vello_only: bool,
+}
+
+/// How the last frame was split between the shape pipeline and Vello, to
+/// see what a scene costs and why.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Stats {
+    /// Items the shape pipeline draws, as instances.
+    pub instances: usize,
+    /// Items Vello draws.
+    pub vector_items: usize,
+    /// Instanced draws: one per stretch of shapes between Vello content.
+    pub shape_runs: usize,
+    /// Vello renders: one per stretch of Vello content between shapes.
+    pub vector_runs: usize,
+    /// Vello runs drawn into the scratch texture and composited, because
+    /// shapes lie under them.
+    pub scratch_runs: usize,
+    /// Whether Vello drew the whole frame in one render instead, because
+    /// compositing that many runs would cost more than instancing saves.
+    /// The counts above are still the split that was planned.
+    pub vello_only: bool,
 }
 
 impl fmt::Debug for Renderer {
@@ -136,6 +160,25 @@ impl Renderer {
             scratch: None,
             scene: vello::Scene::new(),
             uploaded_size: None,
+            vello_only: false,
+        }
+    }
+
+    /// How the last frame drawn was split; all zero before the first.
+    #[must_use]
+    pub fn stats(&self) -> Stats {
+        let runs = self.plan.runs();
+        let vector_runs = runs
+            .iter()
+            .filter(|run| matches!(run, Run::Vector(_)))
+            .count();
+        Stats {
+            instances: self.plan.instances().len(),
+            vector_items: self.plan.vector_item_count(),
+            shape_runs: runs.len() - vector_runs,
+            vector_runs,
+            scratch_runs: self.plan.scratch_runs(),
+            vello_only: self.vello_only,
         }
     }
 
@@ -159,9 +202,10 @@ impl Renderer {
         target: Target<'_>,
     ) -> Result<(), Error> {
         self.plan.rebuild(frame.list, target.width, target.height);
-        if self.plan.scratch_runs() * SHAPES_PER_SCRATCH_RUN
-            > self.plan.instances().len()
-        {
+        self.vello_only = self.plan.scratch_runs()
+            * SHAPES_PER_SCRATCH_RUN
+            > self.plan.instances().len();
+        if self.vello_only {
             return self.render_with_vello(
                 device, queue, vello, frame, target,
             );
