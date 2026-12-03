@@ -2,6 +2,7 @@
 //! everything.
 
 use peniko::Color;
+use scenery_text::FontSystem;
 
 use super::World;
 use crate::Camera;
@@ -34,5 +35,13 @@ impl World {
     pub fn background_mut(&mut self) -> &mut Color {
         self.view_changed = true;
         &mut self.background
+    }
+
+    /// The fonts texts are laid out with: the embedded Fira Sans, and any
+    /// registered here. Texts are laid out again at the next
+    /// [`update`](Self::update).
+    pub fn fonts_mut(&mut self) -> &mut FontSystem {
+        self.texts_stale = true;
+        self.fonts.get_or_insert_with(FontSystem::default)
     }
 }

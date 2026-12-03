@@ -6,6 +6,7 @@ mod group;
 mod line;
 mod path;
 mod rectangle;
+mod text;
 mod triangle;
 
 pub use chevron::Chevron;
@@ -14,6 +15,7 @@ pub use group::Group;
 pub use line::{Line, LineTip, TipShape};
 pub use path::Path;
 pub use rectangle::{Rectangle, anchor};
+pub use text::{Selection, Text};
 pub use triangle::Triangle;
 
 use crate::storage::Table;
@@ -72,6 +74,7 @@ kinds!(
     Chevron in chevrons,
     Path in paths,
     Line in lines,
+    Text in texts,
 );
 
 mod sealed {
@@ -80,6 +83,10 @@ mod sealed {
     /// How a kind is kept in [`Kinds`]. Sealed: outside crates can name
     /// [`Kind`](super::Kind) but not implement it.
     pub trait Stored: Sized + 'static {
+        /// Whether objects of this kind are laid out by
+        /// `World::update`, so writing one must schedule it.
+        #[doc(hidden)]
+        const SHAPED: bool = false;
         /// Stores `value` for node slot `node`.
         #[doc(hidden)]
         fn insert(kinds: &mut Kinds, node: u32, value: Self)
@@ -98,8 +105,15 @@ mod sealed {
 
 /// Implements [`Kind`] for a type stored in one of [`Kinds`]' tables.
 macro_rules! stored_in {
+    ($kind:ident, $table:ident, shaped) => {
+        crate::kinds::stored_in!($kind, $table, true);
+    };
     ($kind:ident, $table:ident) => {
+        crate::kinds::stored_in!($kind, $table, false);
+    };
+    ($kind:ident, $table:ident, $shaped:literal) => {
         impl crate::kinds::sealed::Stored for $kind {
+            const SHAPED: bool = $shaped;
             fn insert(
                 kinds: &mut crate::kinds::Kinds,
                 node: u32,

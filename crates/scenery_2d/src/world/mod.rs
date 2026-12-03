@@ -15,6 +15,7 @@ use core::ops::{Index, IndexMut};
 
 use kurbo::Affine;
 use peniko::Color;
+use scenery_text::FontSystem;
 
 use crate::kinds::{Draws, Kind, Kinds};
 use crate::storage::{Id, Tree};
@@ -76,6 +77,11 @@ pub struct World {
     background: Color,
     /// Whether the camera or background changed since `clear_changes`.
     view_changed: bool,
+    /// Made when the first text needs laying out.
+    fonts: Option<FontSystem>,
+    /// Whether a text may need laying out again: one was added or
+    /// written, or fonts were registered.
+    texts_stale: bool,
 }
 
 impl Default for World {
@@ -87,6 +93,8 @@ impl Default for World {
             camera: Camera::default(),
             background: Self::DEFAULT_BACKGROUND,
             view_changed: false,
+            fonts: None,
+            texts_stale: false,
         }
     }
 }
@@ -142,6 +150,7 @@ impl World {
     ) -> Id<K> {
         let (index, generation, _) = self.tree.insert(parent);
         let draws = K::insert(&mut self.kinds, index, object);
+        self.texts_stale |= K::SHAPED;
         self.nodes.push(draws);
         Id::new(index, generation)
     }
@@ -206,6 +215,7 @@ impl World {
     #[inline]
     pub fn get_mut<K: Kind>(&mut self, id: Id<K>) -> Option<&mut K> {
         let row = self.row(id.cast())?;
+        self.texts_stale |= K::SHAPED;
         K::get_mut(&mut self.kinds, self.nodes.draws[row as usize])
     }
 

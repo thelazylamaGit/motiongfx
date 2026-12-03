@@ -1,13 +1,26 @@
 //! Bringing computed values up to date with what was written, and telling
 //! consumers what changed.
 
+use scenery_text::FontSystem;
+
 use super::World;
 
 impl World {
-    /// Recomputes the drawing order, if the hierarchy changed, and the
+    /// Recomputes the drawing order, if the hierarchy changed, the
     /// transforms and inherited opacities of objects written since the
-    /// last update and of everything under them.
+    /// last update and of everything under them, and the layout of texts
+    /// whose content or style changed.
     pub fn update(&mut self) {
+        if self.texts_stale {
+            let fonts =
+                self.fonts.get_or_insert_with(FontSystem::default);
+            // Laying out isn't a change of its own: the write that made
+            // it necessary was recorded.
+            for text in self.kinds.texts.rows_mut_untracked() {
+                text.shape(fonts);
+            }
+            self.texts_stale = false;
+        }
         if self.tree.update() || self.nodes.drawn_stale {
             self.nodes.collect_drawn(&self.tree);
         }
@@ -54,6 +67,7 @@ impl World {
     /// Whether [`update`](Self::update) has run since the last change.
     pub(crate) fn is_current(&self) -> bool {
         self.nodes.moved.is_empty()
+            && !self.texts_stale
             && !self.nodes.drawn_stale
             && !self.tree.is_stale()
     }

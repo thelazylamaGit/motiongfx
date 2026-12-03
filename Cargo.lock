@@ -3728,6 +3728,7 @@ dependencies = [
  "kurbo",
  "peniko",
  "scenery_render",
+ "scenery_text",
 ]
 
 [[package]]
@@ -3780,6 +3781,7 @@ dependencies = [
  "kurbo",
  "parley",
  "peniko",
+ "unicode-segmentation",
 ]
 
 [[package]]

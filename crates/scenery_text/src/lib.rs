@@ -9,6 +9,7 @@ pub use parley::FontStyle;
 use parley::{FontContext, LayoutContext, LineHeight, StyleProperty};
 pub use peniko::FontData;
 use std::{fmt, ops::Range, sync::Arc};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Continuous weight; the resolved font determines its available range/faces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +110,24 @@ impl TextRange {
         let end = start + matched.len();
         Self::new(source, start..end)
     }
+    /// Each user-perceived character of `source` (grapheme cluster),
+    /// spaces included, in order: "é" and an emoji stay whole.
+    pub fn letters(source: &Arc<str>) -> impl Iterator<Item = Self> {
+        source.grapheme_indices(true).map(|(start, letter)| Self {
+            source: Arc::clone(source),
+            range: start..start + letter.len(),
+        })
+    }
+
+    /// Each word of `source`, by Unicode word boundaries, without the
+    /// spaces and punctuation between them.
+    pub fn words(source: &Arc<str>) -> impl Iterator<Item = Self> {
+        source.unicode_word_indices().map(|(start, word)| Self {
+            source: Arc::clone(source),
+            range: start..start + word.len(),
+        })
+    }
+
     /// The text this range selects from.
     #[must_use]
     pub fn source(&self) -> &Arc<str> {
@@ -133,6 +152,18 @@ impl TextRange {
     }
 }
 
+/// How the lines of a block line up with each other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlign {
+    /// Along the block's left edge.
+    #[default]
+    Left,
+    /// Centred.
+    Center,
+    /// Along the block's right edge.
+    Right,
+}
+
 /// Layout inputs only. Transform, fill, opacity and selection paint are absent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutStyle {
@@ -153,6 +184,8 @@ pub struct LayoutStyle {
     pub tabular_numbers: bool,
     /// Zero means unconstrained width.
     pub wrap_width: f64,
+    /// How lines line up; the block's width is its longest line's.
+    pub align: TextAlign,
 }
 impl Default for LayoutStyle {
     fn default() -> Self {
@@ -165,6 +198,7 @@ impl Default for LayoutStyle {
             letter_spacing: 0.0,
             tabular_numbers: false,
             wrap_width: 0.0,
+            align: TextAlign::Left,
         }
     }
 }
@@ -256,6 +290,17 @@ impl fmt::Debug for FontSystem {
         f.debug_struct("FontSystem")
             .field("revision", &self.revision)
             .finish_non_exhaustive()
+    }
+}
+
+// The layout context is scratch space, so a clone starts its own.
+impl Clone for FontSystem {
+    fn clone(&self) -> Self {
+        Self {
+            fonts: self.fonts.clone(),
+            layouts: LayoutContext::new(),
+            revision: self.revision,
+        }
     }
 }
 
@@ -363,6 +408,14 @@ impl FontSystem {
             (style.wrap_width > 0.0)
                 .then_some(style.wrap_width as f32),
         );
+        layout.align(
+            match style.align {
+                TextAlign::Left => parley::Alignment::Left,
+                TextAlign::Center => parley::Alignment::Center,
+                TextAlign::Right => parley::Alignment::Right,
+            },
+            parley::AlignmentOptions::default(),
+        );
         let size =
             Size::new(layout.width() as f64, layout.height() as f64);
         let mut runs = Vec::new();
@@ -443,28 +496,41 @@ impl FontSystem {
 
 /// One cached layout per owning text object. Memory tracks live objects rather
 /// than every string ever seen. Paint and transforms do not invalidate it.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct LayoutCache {
-    key: Option<(Arc<str>, LayoutStyle, u64)>,
-    prepared: Option<PreparedText>,
+    /// The layout and what it was made from; its source is the text's.
+    prepared: Option<(PreparedText, LayoutStyle, u64)>,
     builds: usize,
 }
 impl LayoutCache {
     /// The layout of `source` in `style`, laid out again only if either, or
-    /// the registered fonts, changed since the last call.
+    /// the registered fonts, changed since the last call. Nothing is cloned
+    /// unless it is laid out again.
     pub fn get(
         &mut self,
         fonts: &mut FontSystem,
-        source: Arc<str>,
-        style: LayoutStyle,
+        source: &Arc<str>,
+        style: &LayoutStyle,
     ) -> &PreparedText {
-        let key = (source, style, fonts.revision());
-        if self.key.as_ref() != Some(&key) {
-            self.prepared = Some(fonts.layout(key.0.clone(), &key.1));
-            self.key = Some(key);
+        let current = self.prepared.as_ref().is_some_and(
+            |(prepared, laid_out, revision)| {
+                *revision == fonts.revision()
+                    // The same `Arc` most of the time, so compare the
+                    // pointer before the characters.
+                    && (Arc::ptr_eq(&prepared.source, source)
+                        || prepared.source == *source)
+                    && laid_out == style
+            },
+        );
+        if !current {
+            self.prepared = Some((
+                fonts.layout(Arc::clone(source), style),
+                style.clone(),
+                fonts.revision(),
+            ));
             self.builds += 1;
         }
-        self.prepared.as_ref().expect("just laid out")
+        &self.prepared.as_ref().expect("laid out above or before").0
     }
 
     /// How many times this cache laid text out: for tests that check it
@@ -476,6 +542,6 @@ impl LayoutCache {
     /// The current layout, without performing another key comparison.
     #[must_use]
     pub fn prepared(&self) -> Option<&PreparedText> {
-        self.prepared.as_ref()
+        self.prepared.as_ref().map(|(prepared, ..)| prepared)
     }
 }

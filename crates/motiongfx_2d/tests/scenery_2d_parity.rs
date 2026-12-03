@@ -394,3 +394,141 @@ fn lines_tips_wedges_paths_and_the_camera_paint_the_same() {
         );
     }
 }
+
+/// Texts with every alignment, weights, sizes and faded selections:
+/// what each world gets for text `index`.
+mod texts {
+    pub const WORDS: [&str; 4] =
+        ["Make words move.", "café π", "office hours", "Sorted 12"];
+
+    pub fn content(index: usize) -> &'static str {
+        WORDS[index % WORDS.len()]
+    }
+
+    /// The selected word of the text, if any.
+    pub fn selected(index: usize) -> Option<&'static str> {
+        match index % 3 {
+            0 => content(index).split(' ').nth(1),
+            1 => content(index).split(' ').next(),
+            _ => None,
+        }
+    }
+
+    pub fn size(index: usize) -> f64 {
+        18.0 + (index % 5) as f64 * 6.0
+    }
+}
+
+fn old_texts(count: usize) -> String {
+    use motiongfx_2d::{FontWeight, Text, TextAlign};
+    let mut scene = Scene::new();
+    let mut animations = Vec::new();
+    for index in 0..count {
+        let (position, scale, rotation) = transform(index);
+        let align =
+            [TextAlign::Left, TextAlign::Center, TextAlign::Right]
+                [index % 3];
+        let text = scene.add(
+            Text::new(texts::content(index))
+                .font_size(texts::size(index))
+                .font_weight(if index % 2 == 0 {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .align(align)
+                .fill(hue(index))
+                .position(position)
+                .scale(scale)
+                .rotation(rotation)
+                .opacity(0.8),
+        );
+        if let Some(word) = texts::selected(index) {
+            // Only faded: this crate sets a selection's colour by
+            // interpolating to it, which rounds the last bit, while
+            // opacity 1 to 0.5 interpolates exactly.
+            animations.push(text.select(word).opacity().set(0.5));
+        }
+    }
+    let mut animation = scene.compile(animations);
+    animation.sample(std::time::Duration::ZERO);
+    let mut list = DisplayList::new();
+    Painter::default().paint(&animation, VIEW, &mut list);
+    format!("{:?}", list.items().collect::<Vec<_>>())
+}
+
+fn new_texts(count: usize) -> String {
+    use scenery_2d::scenery_text::{
+        FontWeight, TextAlign, TextRange,
+    };
+    use scenery_2d::{Text, Transform, World};
+    let mut world = World::new();
+    for index in 0..count {
+        let (position, scale, rotation) = transform(index);
+        let align =
+            [TextAlign::Left, TextAlign::Center, TextAlign::Right]
+                [index % 3];
+        let text = world.add(
+            Text::new(texts::content(index))
+                .font_size(texts::size(index))
+                .weight(if index % 2 == 0 {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .align(align)
+                .fill(hue(index)),
+        );
+        *world.transform_mut(text).unwrap() = Transform {
+            position: position.into(),
+            scale,
+            rotation,
+        };
+        *world.opacity_mut(text).unwrap() = 0.8;
+        if let Some(word) = texts::selected(index) {
+            let range =
+                TextRange::find(texts::content(index), word, 0)
+                    .unwrap();
+            let part = world[text].select(range);
+            world[text].selection_mut(part).opacity = 0.5;
+        }
+    }
+    world.update();
+    let mut list = DisplayList::new();
+    scenery_2d::Painter::default().paint(&world, NEW_VIEW, &mut list);
+    format!("{:?}", list.items().collect::<Vec<_>>())
+}
+
+/// `frame` without font blob IDs: a process-wide counter that each font
+/// system bumps as it loads the same embedded fonts.
+fn without_blob_ids(frame: &str) -> String {
+    let mut out = String::with_capacity(frame.len());
+    let mut rest = frame;
+    while let Some(at) = rest.find("Blob { id: ") {
+        let (before, after) = rest.split_at(at + "Blob { id: ".len());
+        out.push_str(before);
+        rest = after.trim_start_matches(|c: char| c.is_ascii_digit());
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn texts_and_their_selections_paint_the_same() {
+    let old = without_blob_ids(&old_texts(60));
+    let new = without_blob_ids(&new_texts(60));
+    assert!(old.contains("Glyphs {"), "the frame draws text");
+    if old != new {
+        let at = old
+            .bytes()
+            .zip(new.bytes())
+            .position(|(a, b)| a != b)
+            .unwrap_or(old.len().min(new.len()));
+        let from = at.saturating_sub(300);
+        panic!(
+            "frames differ at byte {at}:\n old: …{}\n new: …{}",
+            &old[from..(at + 200).min(old.len())],
+            &new[from..(at + 200).min(new.len())],
+        );
+    }
+}

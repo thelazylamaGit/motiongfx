@@ -1,4 +1,8 @@
-use scenery_text::{FontSystem, LayoutCache, LayoutStyle, TextRange};
+use std::sync::Arc;
+
+use scenery_text::{
+    FontSystem, LayoutCache, LayoutStyle, TextAlign, TextRange,
+};
 
 #[test]
 fn embedded_font_shapes_lowercase_unicode_and_ligatures() {
@@ -75,13 +79,17 @@ fn cache_invalidates_only_for_layout_inputs_or_registered_fonts() {
     let mut fonts = FontSystem::default();
     let mut cache = LayoutCache::default();
     let mut style = LayoutStyle::default();
-    cache.get(&mut fonts, "hello".into(), style.clone());
-    cache.get(&mut fonts, "hello".into(), style.clone());
+    let hello: Arc<str> = "hello".into();
+    cache.get(&mut fonts, &hello, &style);
+    cache.get(&mut fonts, &hello, &style);
+    // Another `Arc` with the same text is the same layout.
+    cache.get(&mut fonts, &"hello".into(), &style);
     assert_eq!(cache.builds(), 1);
     style.size = 48.0;
-    cache.get(&mut fonts, "hello".into(), style.clone());
+    cache.get(&mut fonts, &hello, &style);
     assert_eq!(cache.builds(), 2);
-    cache.get(&mut fonts, "changed".into(), style.clone());
+    let changed: Arc<str> = "changed".into();
+    cache.get(&mut fonts, &changed, &style);
     assert_eq!(cache.builds(), 3);
     let revision = fonts.revision();
     assert!(!fonts.register_font(b"invalid font"));
@@ -89,7 +97,7 @@ fn cache_invalidates_only_for_layout_inputs_or_registered_fonts() {
     assert!(fonts.register_font(include_bytes!(
         "../fonts/FiraSans-Regular.ttf"
     )));
-    cache.get(&mut fonts, "changed".into(), style);
+    cache.get(&mut fonts, &changed, &style);
     assert_eq!(cache.builds(), 4);
 }
 
@@ -121,4 +129,43 @@ fn tabular_numbers_give_digits_equal_advances() {
     // Embedded Fira Sans has proportional default figures: "1" is narrow.
     assert!(width("111", false) < width("000", false));
     assert_eq!(width("111", true), width("000", true));
+}
+
+#[test]
+fn letters_keep_clusters_whole_and_words_skip_spaces() {
+    let text: Arc<str> = "e\u{301}h 👍🏽, ok".into();
+    let letters: Vec<_> = TextRange::letters(&text)
+        .map(|r| &text[r.range()])
+        .collect();
+    assert_eq!(
+        letters,
+        ["e\u{301}", "h", " ", "👍🏽", ",", " ", "o", "k"]
+    );
+    let words: Vec<_> = TextRange::words(&"Make words move.".into())
+        .map(|r| r.range())
+        .collect();
+    assert_eq!(words, [0..4, 5..10, 11..15]);
+    assert!(TextRange::letters(&"".into()).next().is_none());
+}
+
+#[test]
+fn alignment_lines_up_wrapped_lines() {
+    let mut fonts = FontSystem::default();
+    let text = "a long first line\nshort";
+    let mut start_of_last_line = |align| {
+        let layout = fonts.layout(
+            text.into(),
+            &LayoutStyle {
+                align,
+                ..LayoutStyle::default()
+            },
+        );
+        let last = layout.runs.last().expect("two lines");
+        (last.glyphs[0].x, layout.size.width as f32)
+    };
+    let (left, width) = start_of_last_line(TextAlign::Left);
+    let (center, _) = start_of_last_line(TextAlign::Center);
+    let (right, _) = start_of_last_line(TextAlign::Right);
+    assert_eq!(left, 0.0);
+    assert!(center > 0.0 && center < right && right < width);
 }

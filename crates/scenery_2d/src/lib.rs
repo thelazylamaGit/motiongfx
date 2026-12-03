@@ -39,9 +39,11 @@ mod world;
 pub use camera::Camera;
 pub use kinds::{
     Chevron, Circle, Group, Kind, Line, LineTip, Path, Rectangle,
-    TipShape, Triangle, anchor,
+    Selection, Text, TipShape, Triangle, anchor,
 };
 pub use paint::{Painter, View};
+/// Text shaping and layout, whose types [`Text`] uses.
+pub use scenery_text;
 pub use storage::Id;
 pub use transform::Transform;
 pub use world::{Node, NodeId, World};

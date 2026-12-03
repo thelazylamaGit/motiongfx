@@ -68,8 +68,8 @@ impl TextLayout {
             * Affine::scale(text.transform.scale);
         self.fonts.get(
             fonts.get_or_insert_with(FontSystem::default),
-            text.content.clone(),
-            LayoutStyle {
+            &text.content,
+            &LayoutStyle {
                 family: text.font_family.clone(),
                 size: text.font_size,
                 weight: text.font_weight,
@@ -78,6 +78,9 @@ impl TextLayout {
                 letter_spacing: text.letter_spacing,
                 tabular_numbers: text.tabular_numbers,
                 wrap_width: text.wrap_width,
+                // `align` places the whole block (see `anchor`); lines
+                // keep to its left edge.
+                align: scenery_text::TextAlign::Left,
             },
         );
 

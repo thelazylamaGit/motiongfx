@@ -7,6 +7,7 @@
 mod line;
 mod path;
 mod shapes;
+mod text;
 
 use kurbo::{Affine, Size};
 use scenery_render::Sink;
@@ -162,6 +163,13 @@ impl Painter {
                     sink,
                     &mut self.line_tips[at as usize],
                     kinds.lines.get(at),
+                    base,
+                    local,
+                    opacity,
+                ),
+                Draws::Text(at) => text::text(
+                    sink,
+                    kinds.texts.get(at),
                     base,
                     local,
                     opacity,

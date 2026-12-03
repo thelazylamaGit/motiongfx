@@ -366,6 +366,98 @@ fn new_shapes(count: usize) -> scenery_2d::World {
     world
 }
 
+/// Texts with every alignment, weights, sizes and faded selections:
+/// what each world gets for text `index`.
+mod texts {
+    pub const WORDS: [&str; 4] =
+        ["Make words move.", "café π", "office hours", "Sorted 12"];
+
+    pub fn content(index: usize) -> &'static str {
+        WORDS[index % WORDS.len()]
+    }
+
+    /// The selected word of the text, if any.
+    pub fn selected(index: usize) -> Option<&'static str> {
+        match index % 3 {
+            0 => content(index).split(' ').nth(1),
+            1 => content(index).split(' ').next(),
+            _ => None,
+        }
+    }
+
+    pub fn size(index: usize) -> f64 {
+        18.0 + (index % 5) as f64 * 6.0
+    }
+}
+
+fn old_texts(count: usize) -> CompiledScene {
+    use motiongfx_2d::{FontWeight, Text, TextAlign};
+    let mut scene = Scene::new();
+    let mut animations = Vec::new();
+    for index in 0..count {
+        let (position, scale, rotation) = transform(index);
+        let align = [TextAlign::Left, TextAlign::Center, TextAlign::Right]
+            [index % 3];
+        let text = scene.add(
+            Text::new(texts::content(index))
+                .font_size(texts::size(index))
+                .font_weight(if index % 2 == 0 {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .align(align)
+                .fill(hue(index))
+                .position(position)
+                .scale(scale)
+                .rotation(rotation)
+                .opacity(0.8),
+        );
+        if let Some(word) = texts::selected(index) {
+            animations.push(text.select(word).opacity().set(0.5));
+        }
+    }
+    let mut animation = scene.compile(animations);
+    animation.sample(std::time::Duration::ZERO);
+    animation
+}
+
+fn new_texts(count: usize) -> scenery_2d::World {
+    use scenery_2d::scenery_text::{FontWeight, TextAlign, TextRange};
+    use scenery_2d::{Text, Transform, World};
+    let mut world = World::new();
+    for index in 0..count {
+        let (position, scale, rotation) = transform(index);
+        let align = [TextAlign::Left, TextAlign::Center, TextAlign::Right]
+            [index % 3];
+        let text = world.add(
+            Text::new(texts::content(index))
+                .font_size(texts::size(index))
+                .weight(if index % 2 == 0 {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .align(align)
+                .fill(hue(index)),
+        );
+        *world.transform_mut(text).unwrap() = Transform {
+            position: position.into(),
+            scale,
+            rotation,
+        };
+        *world.opacity_mut(text).unwrap() = 0.8;
+        if let Some(word) = texts::selected(index) {
+            let range =
+                TextRange::find(texts::content(index), word, 0).unwrap();
+            let part = world[text].select(range);
+            world[text].selection_mut(part).opacity = 0.5;
+        }
+    }
+    world.update();
+    world
+}
+
 type Old = (CompiledScene, Painter, DisplayList);
 type New = (scenery_2d::World, scenery_2d::Painter, DisplayList);
 
@@ -412,11 +504,16 @@ fn new_shapes_warm() -> New { new(new_shapes(2_000), Caches::Warm) }
 // The same with a new painter: its first frame.
 fn old_shapes_cold() -> Old { old(old_shapes(2_000), Caches::Cold) }
 fn new_shapes_cold() -> New { new(new_shapes(2_000), Caches::Cold) }
+// Texts, a third with a faded word. Warm only: a new `motiongfx_2d`
+// painter lays its texts out again, while a world keeps their layouts.
+fn old_texts_warm() -> Old { old(old_texts(500), Caches::Warm) }
+fn new_texts_warm() -> New { new(new_texts(500), Caches::Warm) }
 
 #[library_benchmark]
 #[bench::bars_10k(setup = old_bars)]
 #[bench::shapes_2k(setup = old_shapes_warm)]
 #[bench::shapes_2k_cold(setup = old_shapes_cold)]
+#[bench::texts_500(setup = old_texts_warm)]
 fn with_motiongfx_2d((animation, mut painter, mut list): Old) -> Old {
     list.clear();
     painter.paint(black_box(&animation), VIEW, &mut list);
@@ -428,6 +525,7 @@ fn with_motiongfx_2d((animation, mut painter, mut list): Old) -> Old {
 #[bench::bars_10k(setup = new_bars)]
 #[bench::shapes_2k(setup = new_shapes_warm)]
 #[bench::shapes_2k_cold(setup = new_shapes_cold)]
+#[bench::texts_500(setup = new_texts_warm)]
 fn with_scenery_2d((world, mut painter, mut list): New) -> New {
     list.clear();
     painter.paint(black_box(&world), NEW_VIEW, &mut list);
