@@ -73,16 +73,14 @@ and measured operations are identical. These are instructions, not timings.
 
 | Case | Before | After | Change |
 | --- | ---: | ---: | ---: |
-| Collect compiled-scene score | 15,741 | 17,235 | +9.491% |
+| Collect compiled-scene score | 15,741 | 15,549 | −1.220% |
 | Offline rendering | 3,457,204 | 3,457,205 | +0.00003% |
 | Live advance + callbacks | 3,877,986 | 3,878,688 | +0.018% |
 
 Measured with one codegen unit per crate (`ab.sh` sets it): with the
 default partitioning the unchanged engine's render body reported +0.49%.
-Neutral score construction accepts unordered events, so it checks their
-order and sorts only when needed; compiled-scene events arrive ordered, and
-the check (about 15 instructions per event, once) is the remaining setup
-cost. The hot controller and score queries are `#[inline]` so live playback
+Score construction takes events in start order, as the timeline produces
+them, and checks that order only in debug builds. The hot controller and score queries are `#[inline]` so live playback
 inlines across the new crate boundary as it did inside one crate. The
 offline renderer and voice engine keep their original algorithms. This
 workload does not benchmark synthesis or decoding.

@@ -38,7 +38,7 @@ happen on the calling thread. Shared-resource clones retain sounds for
 independent voices; sample buffers and fonts are not copied.
 
 `Score::new(duration, events)` accepts `SoundEvent::new(start, length, sound)`
-values, orders them stably by start time and indexes their ends. It can render
+values in start order (as a timeline produces them) and indexes their ends. It can render
 offline with `render(rate)`, preserving a silent tail and voice releases. It
 does not evaluate an animation or advance a playback clock. Timeline
 adapters (`note`/`play` as animations, compiled-scene scores and synchronized

@@ -50,24 +50,26 @@ impl SoundEvent {
 }
 
 impl Score {
-    /// Collects timed sounds and a duration, including any silent tail.
-    /// Equal-time events retain their input order.
+    /// Collects timed sounds, in start order, and a duration, including
+    /// any silent tail. A timeline produces its events in this order.
     ///
     /// # Panics
     ///
     /// Panics if an event's start plus length exceeds the maximum duration,
-    /// or the score contains more than `u32::MAX` events.
+    /// or the score contains more than `u32::MAX` events. Debug builds
+    /// also panic if the events are out of start order; release builds
+    /// would miss some of them during playback.
+    #[track_caller]
     pub fn new(
         duration: Duration,
         events: impl IntoIterator<Item = SoundEvent>,
     ) -> Self {
-        let mut events =
+        let events =
             events.into_iter().collect::<Box<[SoundEvent]>>();
-        // Compiled scenes pass events in order; checking first spares
-        // them the stable sort's scratch allocation.
-        if !events.is_sorted_by_key(|event| event.start) {
-            events.sort_by_key(|event| event.start);
-        }
+        debug_assert!(
+            events.is_sorted_by_key(|event| event.start),
+            "score events must be in start order"
+        );
         let mut by_end: Box<[u32]> = (0..events.len())
             .map(|index| {
                 u32::try_from(index).expect("fewer than 2^32 events")
