@@ -16,9 +16,9 @@ now lives in `scenery_motiongfx`; the old graphics builders still use it from
 - Existing host and sorting example import the integration's audio module.
   Window clock synchronization remains in the old host pending phase 11.
 - Generic authoring, compile errors, caller locations and arbitrary seeking
-  are preserved. A private Circle prototype checks the requested inline
-  computed syntax against `scenery_2d::World`, fixed inputs, reusable borrowed
-  computations and backward seeks. It adds no Scenery extension hooks.
+  are preserved. (A test-only Circle prototype against `scenery_2d::World`
+  was removed after the repository split; `motiongfx_2d` exercises the same
+  object-definition seam.)
 
 `scenery_motiongfx` may ultimately remain beside `bevy_motiongfx`. The editor
 and personal examples can be a separate application depending on it. This

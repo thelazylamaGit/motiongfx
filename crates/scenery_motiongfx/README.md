@@ -2,9 +2,8 @@
 
 MotionGfx authoring, signals and compiled-scene audio integration. This crate
 absorbs `motiongfx_authoring`; graphics builders still live in `motiongfx_2d`
-while their migration to Scenery's independent world is prepared. The private
-Scenery builder prototype verifies inline and borrowed computed inputs; it is
-not yet a public graphics API. See [migration status](../../docs/scenery-integration.md).
+while their migration to Scenery's independent world is prepared. See
+[migration status](../../docs/scenery-integration.md).
 
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
 whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)`,

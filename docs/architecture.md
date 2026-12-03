@@ -580,7 +580,6 @@ implemented functionality.
 
 Authoring foundations and audio extraction are implemented; see
 [the migration record](scenery-integration.md). Scenery's world remains independent.
-The private inline-input prototype introduces no Scenery extension traits.
 Public graphics handles/builders, `scenery_winit`, playback controls and the
 editor are the next migration steps. Personal examples and the editor may
 live in a separate application repository depending on the integration;

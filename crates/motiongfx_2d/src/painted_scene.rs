@@ -36,12 +36,6 @@ impl PaintedScene {
     pub fn new(animation: CompiledScene, painter: Painter) -> Self {
         Self { animation, painter }
     }
-
-    /// The scene, as last sampled.
-    #[must_use]
-    pub fn animation(&self) -> &CompiledScene {
-        &self.animation
-    }
 }
 
 impl Movie for PaintedScene {

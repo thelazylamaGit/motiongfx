@@ -19,9 +19,5 @@ cpal = ["audio", "scenery_audio/cpal"]
 motiongfx = { workspace = true, features = ["std", "diagnostics"] }
 scenery_audio = { workspace = true, optional = true }
 
-[dev-dependencies]
-scenery_2d = { workspace = true }
-peniko = { workspace = true, features = ["std"] }
-
 [lints]
 workspace = true

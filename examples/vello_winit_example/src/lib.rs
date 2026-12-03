@@ -45,12 +45,14 @@ impl Window {
     }
 
     /// Play the scene's sound events through the default output device.
+    #[must_use]
     pub fn audio(mut self) -> Self {
         self.audio = true;
         self
     }
 
     /// Play once (the default), loop, ping-pong, or loop after an intro.
+    #[must_use]
     pub fn playback_mode(mut self, mode: PlaybackMode) -> Self {
         self.host = self.host.playback_mode(mode);
         self

@@ -13,9 +13,6 @@
 #[cfg(feature = "audio")]
 pub mod audio;
 
-#[cfg(test)]
-mod scenery_prototype;
-
 use motiongfx::prelude::*;
 use motiongfx::subject::SubjectId;
 use std::ops::{Add, Mul};

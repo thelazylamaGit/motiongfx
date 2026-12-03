@@ -3726,8 +3726,6 @@ name = "scenery_motiongfx"
 version = "0.5.0"
 dependencies = [
  "motiongfx",
- "peniko",
- "scenery_2d",
  "scenery_audio",
 ]
 
