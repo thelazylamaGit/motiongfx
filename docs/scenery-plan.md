@@ -39,7 +39,7 @@ instructions to build them.
 | Shared reactivity between timeline and UI | No. The timeline keeps authoring's prepared `BindingPlan`. A future UI picks a fine-grained system (`reactive_graph` is the lead candidate). |
 | Middle 2D layer (`motiongfx_2d`) | Removed. Explicit integration crates instead. |
 | Naming | `motiongfx_*` for crates that work with any world; `scenery_*` for the framework; `scenery_motiongfx*` for the integration. |
-| World storage | Node table + typed per-kind tables + optional sparse sets. No general ECS and no scheduler. Confirmed by prototype first. |
+| World storage | Built for motion graphics and timelines: a node table (hierarchy, transform, opacity, draw order) as columns, one dense table of structs per kind, typed generational IDs, change bits per row. Designed and measured in [scenery-2d.md](scenery-2d.md). Simulations that step forward work but don't drive the design; games and open-ended simulations are better served by an ECS (Bevy, or a separate crate). |
 | Parallelism | Data parallelism inside fixed pipeline stages, behind a feature. No system scheduler. |
 | Adding and removing objects | Supported in the world and on the timeline (lifetimes that respawn on seek). |
 | `.fill(signal)` with Scenery's builders | A typed `IntoField` trait in Scenery's builders. Fallback: `scene.bind(..)` after `add`. No macro-generated wrappers. |
@@ -53,8 +53,9 @@ instructions to build them.
 | Invalidation | Each field description states what changing it invalidates (transform, paint, shape, layout), like a browser's compositor/paint/layout tiers. |
 | Serialisation | Scenery saves worlds. `motiongfx_scene` saves animations that refer to named fields, resolved by the integration. |
 | 2D and 3D | Separate worlds (`scenery_2d`, future `scenery_3d`) sharing generic machinery, extracted into `scenery_world` only when 3D starts; one authoring API over both; the renderer composes layers. See "2D and 3D". |
-| Why split at all | Ownership and reuse: the renderer and world are meant for experiments beyond timelines (sims, effects, UI). The split is done when storage is rewritten anyway, not as a separate rename pass. |
-| `motiongfx_authoring` | Stays a separate crate while it depends only on core, which keeps the boundary honest. A Bevy adapter is what would prove it works for any world; if none ever exists, it can fold into `scenery_motiongfx`. |
+| Why split at all | Ownership and reuse: the renderer and world are meant for experiments beyond timelines (sims, effects, UI). The split is done with the storage rewrite, built once in its final form, not as a 1:1 move first. |
+| `motiongfx_authoring` | Folds into `scenery_motiongfx`. Scenery is its only model, so `World<M>` and `WorldObject` become direct access to Scenery's world. Core (`motiongfx`, `motiongfx_interp`) stays world-agnostic; Bevy uses only that. |
+| Audio | `scenery_audio` is the engine, voices, decoding, output and player, with no MotionGfx dependency (a simulation can trigger sounds directly). Instruments and samples as `Animation`s, and scores built from a compiled scene, go to `scenery_motiongfx`. |
 
 ## Target architecture
 
@@ -64,7 +65,6 @@ instructions to build them.
 MotionGfx (agnostic of any world)
   motiongfx_interp     interpolation, springs                      no_std
   motiongfx            timeline, bake (incl. returns), sample     no_std
-  motiongfx_authoring  Animation, Scene<M>, signals, bindings
   motiongfx_scene      serialisable animation documents
 
 Scenery shared libraries (no MotionGfx dependency, no world of their own)
@@ -92,7 +92,9 @@ Scenery UI (future; no MotionGfx dependency)
   scenery_ui_dsl       Svelte-like component compiler targeting the builder API
 
 Integration
-  scenery_motiongfx    model, handles, field descriptions, builder hook,
+  scenery_motiongfx    authoring (absorbs motiongfx_authoring: Animation,
+                       Scene, signals, computed, bindings, springs),
+                       model, handles, field descriptions, builder hook,
                        Interpolation markers (absorbs peniko_motiongfx),
                        timeline sound events, playback module,
                        features: text, audio, layout, player (window)
@@ -102,9 +104,9 @@ Integration
 Unchanged and outside this work: bevy_motiongfx (excluded from the workspace)
 ```
 
-Removed: `motiongfx_2d`, `motiongfx_text`, `motiongfx_audio`,
-`peniko_motiongfx`, `vello_motiongfx`, `vello_winit_motiongfx`. Their
-contents move as listed.
+Removed: `motiongfx_2d`, `motiongfx_authoring`, `motiongfx_text`,
+`motiongfx_audio`, `peniko_motiongfx`, `vello_motiongfx`,
+`vello_winit_motiongfx`. Their contents move as listed.
 
 Guard rule: no `scenery_*` crate except the integration depends on a
 `motiongfx` crate, apart from `motiongfx_interp` (easing and springs, which
@@ -131,6 +133,7 @@ gather and outside users to serve.
 | `motiongfx_text`: shaping, layout, glyph mapping, bounds | `scenery_text` |
 | `motiongfx_text`: `Interpolation` impls (`FontWeight`, …) | `scenery_motiongfx` (local marker type) |
 | `peniko_motiongfx` | `scenery_motiongfx` |
+| `motiongfx_authoring` | `scenery_motiongfx` |
 | `motiongfx_audio`: synthesis, samples, voices, output | `scenery_audio` |
 | `motiongfx_audio`: `instrument.note(..)` as an `Animation` | `scenery_motiongfx` (`audio` feature) |
 | `vello_motiongfx`: drawing, caches | `scenery_render` (drawing API) and `scenery_2d` (walking the canvas world into it) |
@@ -197,6 +200,10 @@ fn flash(&self, value: usize) -> Animation {
 sorting bench before and after.
 
 ## The canvas world (`scenery_2d`)
+
+The storage design itself, with its open questions and measurements, is
+in [scenery-2d.md](scenery-2d.md); where the two differ, that document
+wins. This section keeps the reasoning that led to it.
 
 ### Three layers of storage
 
@@ -725,10 +732,11 @@ for `scenery_2d`: today's `Canvas` is one `Vec` of whole structs per
 kind with no node tree and no removal, so building on it would mean doing
 the work twice.
 
-Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`). Phase 7
-is split in [render.md](render.md): 7a (the display list, its Vello
-backend and `motiongfx_2d`'s `Painter`, replacing `vello_motiongfx`) is
-done; 7b (the instanced pipelines) is next.
+Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`), as are
+5b (the clip index, `efa8006`) and 7 ([render.md](render.md): the display
+list, its backends, and the wgpu backend as both hosts' default). Phase 8
+is next, designed in [scenery-2d.md](scenery-2d.md). Phases 4–6 are
+independent of it and can come in any order.
 
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
@@ -740,13 +748,13 @@ done; 7b (the instanced pipelines) is next.
 | 5b | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
 | 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `vello_winit_motiongfx` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
 | 7 | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
-| 8 | Storage and builder prototype and decision record | scratch crate or benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; `IntoField` checked for coherence, inference and errors on three examples. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
+| 8 | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; `IntoField` checked for coherence, inference and errors on three examples. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
 
 ### The split and after
 
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
-| 9 | Create `scenery_2d` with phase 8's storage, replacing `motiongfx_2d`'s world; the rest of `motiongfx_2d` becomes `scenery_motiongfx` | `scenery_2d`, integration | World and objects free of MotionGfx; examples on the integration; the canvas fills `scenery_render`'s instance slices from its columns and the phase 7 adapter is removed |
+| 9 | Move the examples onto phase 8's `scenery_2d`; the rest of `motiongfx_2d` and all of `motiongfx_authoring` become `scenery_motiongfx` | `scenery_2d`, `scenery_motiongfx` | World and objects free of MotionGfx; examples on the integration with identical frame fingerprints; `motiongfx_2d` and `motiongfx_authoring` removed |
 | 10 | `scenery_text` | text | Text shaping free of MotionGfx |
 | 11 | `scenery_winit`, playback and `player`; `scenery_audio` | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |

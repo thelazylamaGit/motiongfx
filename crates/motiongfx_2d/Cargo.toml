@@ -20,9 +20,15 @@ scenery_render = { workspace = true }
 scenery_render_vello = { workspace = true }
 vello = { workspace = true }
 criterion = { version = "0.8", features = ["html_reports"] }
+# Checks that scenery_2d paints what this crate paints, before the move.
+scenery_2d = { workspace = true }
 
 [[bench]]
 name = "authoring"
+harness = false
+
+[[bench]]
+name = "paint"
 harness = false
 
 [lints]

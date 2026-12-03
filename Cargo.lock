@@ -2345,6 +2345,7 @@ dependencies = [
  "motiongfx_text",
  "peniko",
  "peniko_motiongfx",
+ "scenery_2d",
  "scenery_render",
  "scenery_render_vello",
  "vello",
@@ -3727,6 +3728,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "scenery_2d"
+version = "0.5.0"
+dependencies = [
+ "criterion",
+ "kurbo",
+ "peniko",
+ "scenery_render",
 ]
 
 [[package]]
