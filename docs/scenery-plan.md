@@ -485,6 +485,32 @@ with attribution, don't depend on its internal crates).
 | glyphs from an atlas (UI text) | text under heavy scale animation (to measure) |
 | atlas copies of static vector content rasterised once by Vello | vector content whose shape changes |
 
+### Text rendering methods
+
+How glyphs become pixels is the backend's choice, never `scenery_text`'s:
+`scenery_text` shapes and lays out text into positioned glyphs (and glyph
+outlines), and the display list carries glyph runs (font, glyph IDs,
+positions, colour), so a new method changes no scene or text code.
+
+- **One method per renderer**, set where the host creates it; one method
+  suits a whole scene. Today every backend draws glyphs with Vello.
+- **Path effects always use Vello outlines**, whatever the setting:
+  strokes, write-on and text turned into paths only exist as paths.
+- **A backend without the chosen method draws with Vello**: the same
+  picture, only slower, and `Renderer::stats` reports it.
+- **Variant names say what the method is**, with its trade-offs in the
+  docs: a GPU curve method such as Slug (exact at any scale, the likely
+  first), an MSDF atlas (rounds sharp corners at extreme zoom) or a bitmap
+  atlas (crisp small static UI text). The choice is fixed per renderer, so
+  text never changes method mid-animation, unlike renderers that pick by
+  on-screen size.
+- **No setting exists until a second method does:** the enum arrives with
+  the first non-Vello method. A per-text override waits for a real need,
+  most likely `scenery_ui`'s static text.
+- **Per-glyph transform and colour** on glyph runs arrive with phase 8's
+  Text kind, for staggered and per-letter animation. Curve methods draw
+  them per instance; Vello splits the run where they differ.
+
 Hard parts, all inside `scenery_render`:
 
 - **Draw order across pipelines.** Batch only where no other pipeline's
@@ -764,7 +790,7 @@ independent of it and can come in any order.
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
 | 9 | Move the examples onto phase 8's `scenery_2d`; the rest of `motiongfx_2d` and all of `motiongfx_authoring` become `scenery_motiongfx` | `scenery_2d`, `scenery_motiongfx` | World and objects free of MotionGfx; examples on the integration with identical frame fingerprints; `motiongfx_2d` and `motiongfx_authoring` removed |
-| 10 | `scenery_text` (done during phase 8, which its Text kind needs) | text | Text shaping free of MotionGfx |
+| 10 | `scenery_text`: done during phase 8, which its Text kind needs; `FontWeight`'s interpolation moved to `motiongfx_2d` with a local marker | text | Text shaping free of MotionGfx |
 | 11 | `scenery_winit`, playback and `player`; `scenery_audio` | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
 | 13 | Object lifetimes on the timeline, on phase 8's `set_active` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |

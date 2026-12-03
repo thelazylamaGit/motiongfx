@@ -31,7 +31,7 @@ engine, build a complete editor, or introduce ECS.
 | [`motiongfx_authoring`](../crates/motiongfx_authoring/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. No graphics/window dependency. |
 | [`motiongfx_2d`](../crates/motiongfx_2d/README.md) | Portable 2D objects/storage, geometry, styles, typed handles, attachments and camera semantics. Uses Kurbo/Peniko directly, not Vello/Winit. |
 | [`peniko_motiongfx`](../crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
-| [`motiongfx_text`](../crates/motiongfx_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
+| [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
 | [`motiongfx_audio`](../crates/motiongfx_audio/README.md) | Sound events (notes on synth/SoundFont instruments, sample plays) as `Animation`s, voices, mixing, offline rendering and live playback (`Player`/`Mixer`; cpal output behind a feature). Depends on authoring only; no window or graphics. |
 | [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). No `scenery_*` crate depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink. See [render.md](render.md). |
 | [`vello_winit_motiongfx`](../crates/vello_winit_motiongfx/README.md) | Native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio()` drives `motiongfx_audio` from the clock. |
@@ -475,7 +475,7 @@ Useful comparison cases:
 - `camera_zoom`: camera transforms without changing the underlying objects.
 
 Native `Text` now uses Parley shaping and Vello glyph runs. The independent
-`motiongfx_text` crate retains source/cluster mappings and advance/line bounds;
+`scenery_text` crate retains source/cluster mappings and advance/line bounds;
 `motiongfx_2d` owns portable text/selection state; Vello owns shared font contexts
 and per-object layout and paint-span caches. Default output uses embedded Fira Sans, not OS
 font discovery or the old hardcoded lettering. Additional fonts can be registered

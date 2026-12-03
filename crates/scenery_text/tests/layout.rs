@@ -1,6 +1,4 @@
-use motiongfx_text::{
-    FontSystem, LayoutCache, LayoutStyle, TextRange,
-};
+use scenery_text::{FontSystem, LayoutCache, LayoutStyle, TextRange};
 
 #[test]
 fn embedded_font_shapes_lowercase_unicode_and_ligatures() {

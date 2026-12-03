@@ -4,15 +4,15 @@
 use std::ops::Range;
 
 use kurbo::Affine;
-use motiongfx_text::{FontSystem, LayoutCache, LayoutStyle};
 use peniko::Color;
 use scenery_render::{Glyph, GlyphRun, Sink};
+use scenery_text::{FontSystem, LayoutCache, LayoutStyle};
 
 use crate::{Text, TextAlign, TextSelection};
 
 #[derive(Default)]
 pub(crate) struct TextLayout {
-    selection_keys: Vec<(usize, motiongfx_text::TextRange)>,
+    selection_keys: Vec<(usize, scenery_text::TextRange)>,
     spans: Vec<Vec<PaintSpan>>,
     mapped_layout: usize,
     #[cfg(test)]

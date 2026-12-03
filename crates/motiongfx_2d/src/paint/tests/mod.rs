@@ -61,7 +61,7 @@ impl super::text_cache::TextLayout {
         text: &Text,
         scene: &mut vello::Scene,
         screen: Affine,
-        fonts: &mut Option<motiongfx_text::FontSystem>,
+        fonts: &mut Option<scenery_text::FontSystem>,
         selections: &[TextSelection],
     ) {
         self.paint(

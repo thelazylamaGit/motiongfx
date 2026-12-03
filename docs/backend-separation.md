@@ -10,7 +10,7 @@ current APIs, rationale and future options.
 | Actions, timelines, interpolation, baking, sampling | Existing `motiongfx` |
 | Shared Scene/CompiledScene lifecycle, registration/property preparation, signals/computations, native binding/update execution | `motiongfx_authoring` |
 | 2D state/storage, shape builders/handles, geometry, styles, attachments, 2D camera semantics | `motiongfx_2d` |
-| Font shaping/layout, glyph/source mappings and bounds | `motiongfx_text` |
+| Font shaping/layout, glyph/source mappings and bounds | `scenery_text` |
 | Display list and Vello command recording | `scenery_render` |
 | Painting sampled objects into a sink, and its caches | `motiongfx_2d` (`Painter`) |
 | Native window/surface/clock/controls | `vello_winit_motiongfx` |

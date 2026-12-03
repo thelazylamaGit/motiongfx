@@ -9,7 +9,7 @@ system or UI invalidation framework here.
 
 | Cache | Reusable output | Validity inputs |
 | --- | --- | --- |
-| `motiongfx_text::LayoutCache` | Parley-shaped glyph runs, positions, font data, source cluster ranges and bounds | Content, font family/size/weight/style, line height, letter spacing, wrap width and font-registration revision |
+| `scenery_text::LayoutCache` | Parley-shaped glyph runs, positions, font data, source cluster ranges and bounds | Content, font family/size/weight/style, line height, letter spacing, wrap width and font-registration revision |
 | Vello `TextLayout` paint spans | Contiguous glyph ranges associated with selection IDs | Layout build generation and the text's selection IDs/source ranges |
 
 Shaping resolves glyphs, ligatures, advances and line breaks. This is more work
@@ -59,6 +59,6 @@ motion could preserve source associations; changed glyph correspondence may
 require rebuilding them. This note documents today's implementation, not a
 commitment to a future reactive or retained-rendering architecture.
 
-Implementation: [shared layout cache](../crates/motiongfx_text/src/lib.rs),
+Implementation: [shared layout cache](../crates/scenery_text/src/lib.rs),
 [paint spans](../crates/motiongfx_2d/src/paint/text_cache.rs), and
 [deferred selections](../crates/motiongfx_2d/src/text_selection.rs).

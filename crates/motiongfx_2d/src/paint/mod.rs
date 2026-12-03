@@ -77,7 +77,7 @@ impl View {
 /// ```
 #[derive(Default)]
 pub struct Painter {
-    text_fonts: Option<motiongfx_text::FontSystem>,
+    text_fonts: Option<scenery_text::FontSystem>,
     pub(crate) path_geometry: Vec<PathGeometry>,
     pub(crate) text_layouts: Vec<TextLayout>,
     pub(crate) triangle_geometry: Vec<CachedTriangle>,
@@ -99,7 +99,7 @@ impl std::fmt::Debug for Painter {
 impl Painter {
     /// The fonts text is shaped with (Fira Sans is built in). Register your
     /// own fonts here before painting text that uses them.
-    pub fn fonts_mut(&mut self) -> &mut motiongfx_text::FontSystem {
+    pub fn fonts_mut(&mut self) -> &mut scenery_text::FontSystem {
         self.text_fonts.get_or_insert_with(Default::default)
     }
 

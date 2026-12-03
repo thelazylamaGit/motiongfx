@@ -1,4 +1,4 @@
-# MotionGfx text layout
+# scenery_text
 
 Renderer-independent font shaping/layout for animated text. Parley resolves
 glyphs, kerning, bidirectional runs, clusters, font metrics and line breaking.

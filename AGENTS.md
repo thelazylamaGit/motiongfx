@@ -17,7 +17,7 @@ is the reference for working usage.
   and sampling as the foundation; don't add a competing timeline or evaluator.
 - Keep window/GPU setup and playback controls out of animation descriptions.
   `motiongfx_authoring` owns shared scene/sampling; `motiongfx_2d` owns portable
-  objects/geometry/styles; `motiongfx_text` owns font shaping/layout; `motiongfx_audio` owns sound
+  objects/geometry/styles; `scenery_text` owns font shaping/layout; `motiongfx_audio` owns sound
   events, voices and audio output;
   `scenery_render` owns the paint sink and the display list, and the
   `scenery_render_*` crates the backends (no `scenery_*` crate depends on
@@ -80,9 +80,9 @@ Build and test only the crates below. Never run workspace-wide commands
 excluded from the workspace and are outside this work.
 
 ```sh
-P="-p motiongfx_text -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p scenery_render -p scenery_render_vello -p scenery_render_vello_cpu -p scenery_render_wgpu -p vello_winit_motiongfx -p vello_winit_example -p zgui_editor"
+P="-p scenery_text -p scenery_2d -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p scenery_render -p scenery_render_vello -p scenery_render_vello_cpu -p scenery_render_wgpu -p vello_winit_motiongfx -p vello_winit_example -p zgui_editor"
 cargo test $P --all-targets
-cargo test -p motiongfx_text -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p scenery_render -p scenery_render_vello -p scenery_render_vello_cpu -p scenery_render_wgpu -p vello_winit_motiongfx -p zgui_editor --doc
+cargo test -p scenery_text -p scenery_2d -p motiongfx_authoring -p motiongfx_2d -p motiongfx_audio -p scenery_render -p scenery_render_vello -p scenery_render_vello_cpu -p scenery_render_wgpu -p vello_winit_motiongfx -p zgui_editor --doc
 cargo clippy $P --all-targets -- -D warnings
 cargo fmt $P -- --check
 # Every audio backend and the host's audio feature:

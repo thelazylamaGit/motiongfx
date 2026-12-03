@@ -27,11 +27,11 @@ pub use motiongfx_authoring::{
     Simulated, Source, Spring, SpringCurve, SpringError, World, all,
     any, chain, computed, flow, marker, signal, smooth, wait,
 };
-pub use motiongfx_text::{
-    FontStyle, FontWeight, SelectionError, TextRange,
-};
 pub use peniko::Color;
 use peniko_motiongfx as _;
+pub use scenery_text::{
+    FontStyle, FontWeight, SelectionError, TextRange,
+};
 /// A 2D scene being built: add objects, then `compile` it with its
 /// animations.
 ///

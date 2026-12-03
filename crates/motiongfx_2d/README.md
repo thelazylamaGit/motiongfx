@@ -235,7 +235,7 @@ as `1 / scale` during rendering. This matches the reference's frame-size
 interpolation. There is one scale value, rather than independent zoom and
 frame-scale properties that could conflict.
 
-Text uses real font shaping through [motiongfx_text](../motiongfx_text/README.md)
+Text uses real font shaping through [scenery_text](../scenery_text/README.md)
 and Vello glyph runs. Fira Sans is embedded by default; `.font_family("...")`
 selects a registered family. `TextStyle` shares font/layout/paint inputs just
 like explicit setters. `font_weight` accepts numeric values or `FontWeight`

@@ -1,7 +1,6 @@
 //! Font layout, immutable source selections and positioned glyphs, without a GPU.
 //! Layout excludes paint and scene transforms so those can animate independently.
 use kurbo::{Rect, Size};
-use motiongfx_interp::interpolation::Interpolation;
 pub use parley::FontStyle;
 use parley::{FontContext, LayoutContext, LineHeight, StyleProperty};
 pub use peniko::FontData;
@@ -28,11 +27,6 @@ impl Default for FontWeight {
 impl From<f64> for FontWeight {
     fn from(value: f64) -> Self {
         Self(value)
-    }
-}
-impl Interpolation<()> for FontWeight {
-    fn interp(a: &Self, b: &Self, t: f32) -> Self {
-        Self(a.0 + (b.0 - a.0) * f64::from(t))
     }
 }
 

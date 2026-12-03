@@ -281,7 +281,7 @@ fn mixed_text_and_rectangle_objects_render_in_insertion_order() {
     );
     let prepared = renderer.painter.fonts_mut().layout(
         "A".into(),
-        &motiongfx_text::LayoutStyle {
+        &scenery_text::LayoutStyle {
             size: 7.0,
             ..Default::default()
         },

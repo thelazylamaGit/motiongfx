@@ -2342,12 +2342,12 @@ dependencies = [
  "kurbo",
  "motiongfx",
  "motiongfx_authoring",
- "motiongfx_text",
  "peniko",
  "peniko_motiongfx",
  "scenery_2d",
  "scenery_render",
  "scenery_render_vello",
+ "scenery_text",
  "vello",
 ]
 
@@ -2390,16 +2390,6 @@ dependencies = [
  "serde_json",
  "typarena",
  "uuid",
-]
-
-[[package]]
-name = "motiongfx_text"
-version = "0.5.0"
-dependencies = [
- "kurbo",
- "motiongfx_interp",
- "parley",
- "peniko",
 ]
 
 [[package]]
@@ -3781,6 +3771,15 @@ dependencies = [
  "scenery_render",
  "scenery_render_vello",
  "vello",
+]
+
+[[package]]
+name = "scenery_text"
+version = "0.5.0"
+dependencies = [
+ "kurbo",
+ "parley",
+ "peniko",
 ]
 
 [[package]]
