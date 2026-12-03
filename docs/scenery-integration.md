@@ -75,7 +75,7 @@ and measured operations are identical. These are instructions, not timings.
 | --- | ---: | ---: | ---: |
 | Collect compiled-scene score | 15,741 | 15,549 | −1.220% |
 | Offline rendering | 3,457,204 | 3,457,205 | +0.00003% |
-| Live advance + callbacks | 3,877,986 | 3,878,688 | +0.018% |
+| Live advance + callbacks | 3,877,986 | 3,876,946 | −0.027% |
 
 Measured with one codegen unit per crate (`ab.sh` sets it): with the
 default partitioning the unchanged engine's render body reported +0.49%.

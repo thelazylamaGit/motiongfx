@@ -183,6 +183,7 @@ impl std::fmt::Debug for Score {
 }
 
 /// `time` in whole frames at `rate`, rounded to the nearest.
+#[inline]
 pub(crate) fn frames(time: Duration, rate: u32) -> u64 {
     // Exact integer maths: a float would drift over long scenes.
     let nanos = time.as_nanos() * u128::from(rate);
