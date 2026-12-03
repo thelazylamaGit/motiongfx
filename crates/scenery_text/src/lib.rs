@@ -1,5 +1,9 @@
-//! Font layout, immutable source selections and positioned glyphs, without a GPU.
-//! Layout excludes paint and scene transforms so those can animate independently.
+//! Font loading, shaping and layout into positioned glyphs, with selections
+//! into the source text, independent of how glyphs are drawn. Layout
+//! leaves out paint and transforms, so those can animate without laying
+//! text out again.
+#![warn(missing_docs)]
+
 use kurbo::{Rect, Size};
 pub use parley::FontStyle;
 use parley::{FontContext, LayoutContext, LineHeight, StyleProperty};
@@ -10,11 +14,18 @@ use std::{fmt, ops::Range, sync::Arc};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FontWeight(f64);
 impl FontWeight {
+    /// Regular text, 400.
     pub const NORMAL: Self = Self(400.0);
+    /// Bold text, 700.
     pub const BOLD: Self = Self(700.0);
+    /// A weight of `value`, usually 100 (thin) to 900 (black); layout
+    /// clamps it to 1–1000.
+    #[must_use]
     pub const fn new(value: f64) -> Self {
         Self(value)
     }
+    /// The weight as a number.
+    #[must_use]
     pub const fn value(self) -> f64 {
         self.0
     }
@@ -38,9 +49,13 @@ pub struct TextRange {
     source: Arc<str>,
     range: Range<usize>,
 }
+/// Why a [`TextRange`] couldn't be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SelectionError {
+    /// The range runs backwards or doesn't start and end on character
+    /// boundaries of the source.
     InvalidRange,
+    /// The text to find is empty or doesn't occur that many times.
     MissingOccurrence,
 }
 impl fmt::Display for SelectionError {
@@ -53,6 +68,12 @@ impl fmt::Display for SelectionError {
 }
 impl std::error::Error for SelectionError {}
 impl TextRange {
+    /// The bytes `range` of `source`.
+    ///
+    /// # Errors
+    ///
+    /// [`SelectionError::InvalidRange`] if `range` runs backwards or doesn't
+    /// lie on character boundaries of `source`.
     pub fn new(
         source: impl Into<Arc<str>>,
         range: Range<usize>,
@@ -65,6 +86,13 @@ impl TextRange {
         }
         Ok(Self { source, range })
     }
+
+    /// The `occurrence`th (from 0) appearance of `needle` in `source`.
+    ///
+    /// # Errors
+    ///
+    /// [`SelectionError::MissingOccurrence`] if `needle` is empty or occurs
+    /// fewer than `occurrence + 1` times.
     pub fn find(
         source: impl Into<Arc<str>>,
         needle: &str,
@@ -81,12 +109,19 @@ impl TextRange {
         let end = start + matched.len();
         Self::new(source, start..end)
     }
+    /// The text this range selects from.
+    #[must_use]
     pub fn source(&self) -> &Arc<str> {
         &self.source
     }
+    /// The selected bytes of [`source`](Self::source).
+    #[must_use]
     pub fn range(&self) -> Range<usize> {
         self.range.clone()
     }
+    /// Whether this selects any of `range` in `source`; always false for
+    /// another source, such as the text after an edit.
+    #[must_use]
     pub fn overlaps(
         &self,
         source: &str,
@@ -101,12 +136,17 @@ impl TextRange {
 /// Layout inputs only. Transform, fill, opacity and selection paint are absent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutStyle {
+    /// Font family name; unknown names fall back to Fira Sans.
     pub family: Arc<str>,
+    /// Font size in layout units per em.
     pub size: f64,
+    /// Font weight.
     pub weight: FontWeight,
+    /// Upright or italic.
     pub style: FontStyle,
     /// Baseline spacing as a multiple of font size.
     pub line_height: f64,
+    /// Extra space after each character, in layout units.
     pub letter_spacing: f64,
     /// Request equal-width digits (OpenType `tnum`) so changing numbers do not
     /// shift neighbouring glyphs. Fonts without `tnum` keep their default digits.
@@ -130,6 +170,7 @@ impl Default for LayoutStyle {
 }
 impl LayoutStyle {
     /// Check numeric inputs before passing them to the font layout engine.
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         [
             self.size,
@@ -145,30 +186,50 @@ impl LayoutStyle {
             && self.wrap_width >= 0.0
     }
 }
-/// Positioned in layout coordinates (y down); source ranges are cluster-atomic.
+/// One positioned glyph, in layout coordinates (y down).
 #[derive(Clone, Debug)]
 pub struct Glyph {
+    /// The glyph's ID in its run's font.
     pub id: u32,
+    /// Where its origin is, horizontally.
     pub x: f32,
+    /// Where its baseline is.
     pub y: f32,
+    /// The source bytes it draws: a whole cluster, so a ligature's glyphs
+    /// share their letters' range.
     pub source: Range<usize>,
+    /// Its cluster's advance and line box (not an ink-tight bound).
     pub bounds: Rect,
 }
+
+/// Glyphs that share a font, size and variation.
+#[derive(Clone, Debug)]
 pub struct GlyphRun {
+    /// The font the glyphs are from.
     pub font: FontData,
+    /// The font size, in layout units per em.
     pub font_size: f32,
+    /// The font's variation coordinates, normalised (empty for a font
+    /// without variations).
     pub normalized_coords: Vec<i16>,
+    /// The glyphs, in visual order.
     pub glyphs: Vec<Glyph>,
 }
-/// Immutable output suitable for different renderers and future part effects.
+
+/// Laid-out text: positioned glyphs, ready for any renderer.
+#[derive(Clone, Debug)]
 pub struct PreparedText {
+    /// The text that was laid out.
     pub source: Arc<str>,
+    /// Its glyphs, run by run, line by line.
     pub runs: Vec<GlyphRun>,
+    /// The size of the laid-out block.
     pub size: Size,
 }
 impl PreparedText {
     /// Advance/line boxes, in layout coordinates. A partial ligature selection
     /// includes its full cluster; this is not an ink-tight outline bound.
+    #[must_use]
     pub fn selection_bounds(
         &self,
         selection: &TextRange,
@@ -190,6 +251,14 @@ pub struct FontSystem {
     layouts: LayoutContext<()>,
     revision: u64,
 }
+impl fmt::Debug for FontSystem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FontSystem")
+            .field("revision", &self.revision)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for FontSystem {
     fn default() -> Self {
         let mut system = Self {
@@ -214,8 +283,9 @@ impl Default for FontSystem {
     }
 }
 impl FontSystem {
-    /// Returns false when the data contains no readable fonts. Registered data
-    /// is retained by the font collection; layout keys include this revision.
+    /// Adds the fonts in `bytes` (a font file's contents). Returns false
+    /// when it holds no readable fonts. Layouts made before are rebuilt on
+    /// next use, since their key includes the [`revision`](Self::revision).
     pub fn register_font(&mut self, bytes: &[u8]) -> bool {
         let added = self.fonts.collection.register_fonts(
             peniko::Blob::new(Arc::new(bytes.to_vec())),
@@ -227,6 +297,9 @@ impl FontSystem {
         self.revision += 1;
         true
     }
+    /// How many times fonts were registered: changes whenever layouts may
+    /// come out differently.
+    #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -321,7 +394,9 @@ impl FontSystem {
                 {
                     let range = ranges[run
                         .visual_to_logical(visual_index)
-                        .unwrap()]
+                        .expect(
+                            "every visual cluster has a logical one",
+                        )]
                     .clone();
                     let cluster_x = x;
                     let bounds = Rect::new(
@@ -368,13 +443,15 @@ impl FontSystem {
 
 /// One cached layout per owning text object. Memory tracks live objects rather
 /// than every string ever seen. Paint and transforms do not invalidate it.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct LayoutCache {
     key: Option<(Arc<str>, LayoutStyle, u64)>,
     prepared: Option<PreparedText>,
     builds: usize,
 }
 impl LayoutCache {
+    /// The layout of `source` in `style`, laid out again only if either, or
+    /// the registered fonts, changed since the last call.
     pub fn get(
         &mut self,
         fonts: &mut FontSystem,
@@ -387,12 +464,17 @@ impl LayoutCache {
             self.key = Some(key);
             self.builds += 1;
         }
-        self.prepared.as_ref().unwrap()
+        self.prepared.as_ref().expect("just laid out")
     }
+
+    /// How many times this cache laid text out: for tests that check it
+    /// reuses layouts.
+    #[must_use]
     pub fn builds(&self) -> usize {
         self.builds
     }
     /// The current layout, without performing another key comparison.
+    #[must_use]
     pub fn prepared(&self) -> Option<&PreparedText> {
         self.prepared.as_ref()
     }
