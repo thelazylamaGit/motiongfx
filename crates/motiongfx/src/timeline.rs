@@ -75,6 +75,24 @@ struct QueuedSample {
     keyframe: Duration,
 }
 
+// On the same side of the playhead, timestamp order already gives distance
+// order. Avoid constructing two absolute differences for every comparison.
+#[inline]
+fn farthest_first(
+    target: Duration,
+    a: Duration,
+    b: Duration,
+) -> Ordering {
+    if a == b {
+        return Ordering::Equal;
+    }
+    match (a <= target, b <= target) {
+        (true, true) => a.cmp(&b),
+        (false, false) => b.cmp(&a),
+        _ => target.abs_diff(b).cmp(&target.abs_diff(a)),
+    }
+}
+
 /// Maps a sample of a clip that an interrupting clip cut onto the part
 /// of its original curve it kept: progress through the shortened clip
 /// becomes progress through the first `kept` of the original, and its
@@ -355,9 +373,7 @@ impl<W: 'static> Timeline<W> {
         // (distance zero), so it always sorts last on its own.
         let target_time = self.target_time;
         self.queue.sort_unstable_by(|_, a, _, b| {
-            target_time
-                .abs_diff(b.keyframe)
-                .cmp(&target_time.abs_diff(a.keyframe))
+            farthest_first(target_time, a.keyframe, b.keyframe)
         });
 
         self.curr_time = self.target_time;
@@ -806,6 +822,28 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn timestamp_order_matches_absolute_distance_order() {
+        use core::time::Duration;
+        let times = [
+            Duration::ZERO,
+            Duration::from_nanos(1),
+            Duration::from_millis(500),
+            Duration::from_secs(1),
+            Duration::new(u64::MAX, 999_999_999),
+        ];
+        for target in times {
+            for a in times {
+                for b in times {
+                    assert_eq!(
+                        super::farthest_first(target, a, b),
+                        target.abs_diff(b).cmp(&target.abs_diff(a))
+                    );
+                }
+            }
+        }
+    }
+
     use alloc::vec;
 
     use super::*;
