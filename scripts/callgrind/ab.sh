@@ -11,7 +11,9 @@
 #
 # Arguments: a name for this comparison, the "before" revision, the harness
 # directory (a package using `workspace = true` dependencies), then the
-# crates it needs. A revision of `-` only runs the working tree, for a
+# crates it needs. For a crate renamed during the comparison, pass
+# `old_name:new_name`.
+# A revision of `-` only runs the working tree, for a
 # harness that compares two implementations side by side. Extra gungraun
 # arguments go in GUNGRAUN_ARGS, e.g. a filter. Each side builds in its own target directory: a shared one lets
 # Cargo reuse one side's binary for the other.
@@ -35,14 +37,23 @@ git=(git -c safe.directory='*' -C "$repo")
 # repository's dependency versions and lock file.
 prepare() {
     local side=$1 dir=$root/$1
+    local crate
+    local -a selected=()
+    for crate in "${crates[@]}"; do
+        if [ "$side" = before ]; then
+            selected+=("${crate%%:*}")
+        else
+            selected+=("${crate##*:}")
+        fi
+    done
     rm -rf "$dir"
     mkdir -p "$dir/crates"
     if [ "$side" = before ]; then
         "${git[@]}" archive "$before" Cargo.toml Cargo.lock \
-            "${crates[@]/#/crates/}" | tar -x -C "$dir"
+            "${selected[@]/#/crates/}" | tar -x -C "$dir"
     else
         cp "$repo/Cargo.toml" "$repo/Cargo.lock" "$dir/"
-        for crate in "${crates[@]}"; do
+        for crate in "${selected[@]}"; do
             cp -r "$repo/crates/$crate" "$dir/crates/"
         done
     fi
