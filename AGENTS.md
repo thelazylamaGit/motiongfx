@@ -47,10 +47,13 @@ is the reference for working usage.
   panics for misuse visible while building, collected `compile` errors for
   problems found while compiling.
 - Measure before claiming a performance change (setup, sampling and rendering
-  are separate costs). Bench noise on this machine reaches ~30%, so run
-  benches through `scripts/bench.ps1` (pins them to the performance cores),
-  A/B against a Criterion baseline saved in the same session, and re-run
-  surprising results.
+  are separate costs). A/B CPU work by instruction count first:
+  `scripts/callgrind/ab.sh` (callgrind in WSL; usage in the script) builds a
+  gungraun harness against a revision and the working tree. Counts are
+  deterministic, so no difference is noise. Wall-clock bench noise on this
+  machine reaches ~30%; use Criterion through `scripts/bench.ps1` only for
+  effects counts can't show (cache misses, memory bandwidth), against a
+  baseline saved in the same session.
 - Preserve user edits. Leave finished, verified work uncommitted for review;
   commit (in focused commits on the current branch) only when explicitly
   asked, and don't push unless asked.
