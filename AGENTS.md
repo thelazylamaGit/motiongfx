@@ -54,9 +54,8 @@ is the reference for working usage.
   machine reaches ~30%; use Criterion through `scripts/bench.ps1` only for
   effects counts can't show (cache misses, memory bandwidth), against a
   baseline saved in the same session.
-- Preserve user edits. Leave finished, verified work uncommitted for review;
-  commit (in focused commits on the current branch) only when explicitly
-  asked, and don't push unless asked.
+- Preserve user edits. Commit finished, verified work in focused commits on
+  the current branch; don't push unless asked.
 
 ## Documentation
 
