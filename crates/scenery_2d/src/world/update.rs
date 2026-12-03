@@ -30,9 +30,15 @@ impl World {
         self.nodes.moved.drain_into(&mut rows);
         // A subtree under another written row is recomputed twice, which
         // is harmless: each node reads only its parent, recomputed first.
-        for &row in &rows {
+        if let [row] = rows.as_slice() {
             self.nodes
-                .propagate(&self.tree, self.tree.subtree_rows(row));
+                .propagate(&self.tree, self.tree.subtree_rows(*row));
+        } else {
+            self.nodes.propagate(
+                &self.tree,
+                rows.iter()
+                    .flat_map(|&row| self.tree.subtree_rows(row)),
+            );
         }
         self.nodes.rows = rows;
     }

@@ -112,8 +112,11 @@ impl Nodes {
 
     /// Recomputes `rows`, in drawing order, from their parents' computed
     /// values.
-    #[inline]
-    pub fn propagate(&mut self, tree: &Tree, rows: &[u32]) {
+    pub fn propagate<'r>(
+        &mut self,
+        tree: &Tree,
+        rows: impl IntoIterator<Item = &'r u32>,
+    ) {
         for &row in rows {
             let r = row as usize;
             if let Some(parent) = tree.parent(row) {

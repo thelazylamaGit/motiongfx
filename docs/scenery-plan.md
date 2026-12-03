@@ -778,7 +778,9 @@ list, its backends, and the wgpu backend as both hosts' default). Phase 8
 storage and Text are implemented; remaining exit criteria and measurements
 are in [scenery-2d.md](scenery-2d.md). Per-glyph colours, transforms and
 stroked glyph runs are done (`9f87289`); step 0 measures text painting below
-`motiongfx_2d`, with some non-text update/churn regressions still open.
+`motiongfx_2d`. The follow-up removed the non-text update/churn regressions;
+all measured non-text cases now meet the pre-Text baseline. See the
+[Rust review and fixes](scenery-rust-review.md).
 Phases 4–6 are
 independent of it and can come in any order.
 

@@ -414,7 +414,7 @@ without text allocates no font context.
 
 Selections belong to the text row. Overlapping opacities multiply; transforms
 nest with the longest range outside; the last selection's fill wins. Outlines
-use the text's stroke colour and are painted before the fill for each layout
+use the text's stroke colour; every outline run is painted before any fill
 run. Both passes carry the selections' opacity and transforms. Line alignment
 belongs to `LayoutStyle`; the same alignment anchors the whole block at the
 node position. Source ranges remain tied to their starting content, so seeking
@@ -453,7 +453,7 @@ selection work and transform checks. Small helper inlining and boxing the
 lazy font context also affect code generation. Use the final same-binary
 comparison above, rather than comparing a new result with the first old count.
 
-Non-text `scenery_2d` A/B against `9f87289`:
+Initial non-text `scenery_2d` A/B against `9f87289` (before the follow-up below):
 
 | Case | Before | After | Change |
 | --- | ---: | ---: | ---: |
@@ -465,14 +465,9 @@ Non-text `scenery_2d` A/B against `9f87289`:
 | Remove/add 1k of 10k | 1,763,569 | 1,782,904 | +1.10% |
 | Hide/show 1k of 10k | 527,642 | 527,670 | +0.005% |
 
-Painting meets the comparison with `motiongfx_2d`, including text. A blanket
-claim that every non-text operation stayed as fast is **not confirmed**:
-write/update and churn still cost more, and even the 28 extra seek
-instructions are real. The font context no longer moves inline with the
-world, and the text-shaping body is separate from the normal update path.
-The remaining differences need further profiling if zero regression in all
-non-text operations is required; they are not wall-clock noise. No storage
-semantics were changed to win a benchmark.
+That initial result met the painting comparison but still regressed on
+write/update, churn and hide/show. The follow-up below diagnoses those costs
+and replaces that incomplete result.
 
 Reproduce from PowerShell (the extra Vello recorder is needed to resolve
 `motiongfx_2d`'s dev-dependency manifest):
@@ -486,6 +481,76 @@ The login shell finds Cargo and gungraun. Git Bash additionally needs
 `MSYS_NO_PATHCONV=1`. A bare `GUNGRAUN_ARGS=texts_500` selected zero cases
 with this runner, so the final measurement ran all eight parity cases.
 Neither windows nor audio were checked by a person.
+
+### Follow-up: cause and fix of the non-text regressions
+
+Compared `211d1a7` with the pre-Text `9f87289`, using the saved profiles,
+source attribution and disassembly. These were not comparisons with
+`motiongfx_2d`, and the hide/show case is a storage-lifetime batch, not core
+timeline seeking.
+
+The original extra instructions were accounted for exactly:
+
+- Write/update: +50,000 in propagation, +3,137 in the rest of `World::update`,
+  +24 in `memcpy`, +1 in the benchmark body (total +53,162).
+- Churn: +19,991 in `Tree::update`, -6,000 in subtree traversal, +5,000 in
+  propagation, +320 in the rest of update, +24 in `memcpy` (total +19,335).
+- Hide/show: +24 in `memcpy`, +6 in update, -2 in the benchmark body
+  (total +28 across the entire 1,000-object hide/show batch).
+
+No text shaping ran in those cases. Text adds one stale-text check per
+update; it does not add a text check per node. The larger world also costs
+more to move through the benchmark's by-value arguments/return value.
+Disassembly showed changed register allocation and stack reloads in the
+propagation loop. The sparse path called that function once per dirty
+subtree, so an extra five instructions per call became 50,000 instructions
+for 10,000 one-node subtrees. Unchanged tree code also compiled differently.
+This is an actual generated-code difference, not timer noise or extra
+tree traversal. The exact LLVM optimization pass responsible was not isolated.
+
+An ablation removing the three added transform/propagation inline hints
+removed the churn regression but left the sparse-update regression. The fix
+keeps the two small transform helpers inline, removes the propagation hint,
+and invokes propagation once over a borrowed iterator of dirty subtree
+ranges. It preserves traversal order, including repeated overlapping
+subtrees. A single subtree remains a direct slice traversal: flattening that
+case too was measured and cost 7.2% on the nested workload, so it was rejected.
+There is no new allocation, clone, dirty tracking scheme or evaluator.
+
+Final counts with the review fixes applied, using the same `ab.sh`
+`text-shape-regression` command and `9f87289` baseline above:
+
+| Case | Before Text | After follow-up | Change |
+| --- | ---: | ---: | ---: |
+| Paint 10k flat | 3,340,871 | 3,288,400 | -1.57% |
+| Paint 10k nested | 964,105 | 937,470 | -2.76% |
+| Paint 1k active of 100k | 477,871 | 475,900 | -0.41% |
+| Update 10k nested | 1,662,223 | 1,652,231 | -0.60% |
+| Write/update 10k of 100k | 3,143,679 | 2,803,724 | -10.81% |
+| Remove/add 1k of 10k | 1,763,569 | 1,741,611 | -1.25% |
+| Hide/show 1k of 10k | 527,642 | 527,640 | -2 instructions |
+
+All seven non-text cases now use fewer instructions than the pre-Text
+baseline. The two-instruction hide/show difference is a whole-batch total
+including benchmark moves; it is not a claim of a per-object speedup or of
+eliminating the stale-text check.
+
+Final same-binary parity-frame counts (`text` command above):
+
+| Frame | `motiongfx_2d` | `scenery_2d` | Change |
+| --- | ---: | ---: | ---: |
+| `texts_500` | 714,106 | 684,785 | -4.11% |
+| `bars_10k` | 4,705,506 | 4,303,648 | -8.54% |
+| `shapes_2k` | 2,501,003 | 1,522,194 | -39.14% |
+| `shapes_2k_cold` | 5,226,834 | 4,410,378 | -15.62% |
+
+The [Rust review](scenery-rust-review.md) also fixed font redraw invalidation,
+cross-run outline ordering and span-buffer reuse. The allocation finding is
+verified by inspection; reshaping setup performance has not been benchmarked.
+All prescribed package tests, doctests, clippy, formatting and all-feature
+audio checks passed. Existing bit-identical parity and randomized propagation
+tests still pass. New tests cover font redraw invalidation and multiple-run
+outline ordering. Windows were not visually checked; audio was not heard.
 
 ### Later: write-on
 
