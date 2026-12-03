@@ -91,6 +91,24 @@ workload does not benchmark synthesis or decoding.
 wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh audio-fix 0f19f48 scripts/callgrind/audio motiongfx motiongfx_interp motiongfx_authoring:scenery_motiongfx motiongfx_audio:scenery_audio scenery_2d scenery_text scenery_render peniko_motiongfx'
 ```
 
+## Frame instruction counts across the split
+
+`scripts/callgrind/frame`: 1,000 animated circles sampled and painted into a
+display list for 60 frames, the per-frame work of the player and editor.
+Against `9d6ad32`, the last revision before the hosts took a `Movie`, with
+the view opaque to the optimiser as a window's is:
+
+| Path after the split | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| `PaintedScene` through `Movie::paint` | 69,929,472 | 70,052,262 | +0.176% |
+| Same frame calling the painter directly | 69,925,552 | 70,055,942 | +0.186% |
+
+The `Movie` wrapper costs nothing; both paths sit 2 instructions per circle
+above the old code, in the paint loop's generated code now that
+`View::screen_transform` comes from another crate. Without its `#[inline]`
+the difference grows to +0.31%. With a compile-time constant view the old
+private `screen` folded further (+0.41%), which a window never allows.
+
 `ab.sh` supports `old_name:new_name` crate arguments and optional
 `Cargo.before.toml` / `Cargo.after.toml` harness manifests for import changes.
 
