@@ -3733,6 +3733,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_player"
+version = "0.5.0"
+dependencies = [
+ "pollster",
+ "scenery_audio",
+ "scenery_render",
+ "scenery_render_vello",
+ "scenery_render_wgpu",
+ "vello",
+ "winit",
+]
+
+[[package]]
 name = "scenery_render"
 version = "0.5.0"
 dependencies = [
@@ -5005,28 +5018,14 @@ dependencies = [
  "png",
  "pollster",
  "scenery_motiongfx",
+ "scenery_player",
  "scenery_render",
  "scenery_render_vello",
  "scenery_render_vello_cpu",
  "scenery_render_wgpu",
  "vello",
- "vello_winit_motiongfx",
  "winit",
  "zgui_editor",
-]
-
-[[package]]
-name = "vello_winit_motiongfx"
-version = "0.5.0"
-dependencies = [
- "motiongfx_2d",
- "pollster",
- "scenery_motiongfx",
- "scenery_render",
- "scenery_render_vello",
- "scenery_render_wgpu",
- "vello",
- "winit",
 ]
 
 [[package]]
@@ -6827,11 +6826,11 @@ dependencies = [
 name = "zgui_editor"
 version = "0.5.0"
 dependencies = [
- "motiongfx_2d",
+ "scenery_audio",
+ "scenery_player",
  "scenery_render",
  "scenery_render_wgpu",
  "vello",
- "vello_winit_motiongfx",
  "zgui",
  "zgui-platform-headless",
  "zgui-ui",

@@ -89,7 +89,7 @@ new direct-trigger API has not been implemented or validated yet.
 
 ## Host integration
 
-`vello_winit_motiongfx/src/audio.rs` owns `AudioSync`. It reads a
+`scenery_player/src/audio.rs` owns `AudioSync`. It reads a
 `motiongfx_2d::CompiledScene`, extracts a score, opens output and translates
 `PlaybackState`/`PlaybackMode` into advance/stop commands for pauses, seeks,
 loop wraps, ping-pong turns, speed and volume. This belongs in

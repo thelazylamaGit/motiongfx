@@ -7,7 +7,7 @@ authoring API: each builds a list of animations and passes it to
 `procedural_wave_low_level` is a custom `VelloDemo` host-extension reference
 using direct Vello drawing with no MotionGfx timeline or authoring API.
 All share the same play/pause and
-scrubbing controls from `vello_winit_motiongfx`:
+scrubbing controls from `scenery_player`:
 
 | Example | Source | What it exercises |
 | --- | --- | --- |
@@ -165,7 +165,8 @@ height on a three-octave pentatonic scale, held for `NOTE_TIME`. Steps come
 faster than notes end, so several overlap; each is its own voice. The
 interruption cuts the fade but never the note. The final left-to-right sweep
 climbs the scale. The notes use a fundsp sine synth. Sound plays while time
-moves forwards and stops on a pause or seek (`Window::audio()`).
+moves forwards and stops on a pause or seek (the examples' `Window::audio()`
+passes the scene's score to the host).
 
 Every bar is still an ordinary rectangle with its own animations, so its
 cost grows with the number of bars and changes. It is the starting
@@ -324,7 +325,7 @@ separately in `examples/support/lissajous_tests.rs`.
 
 Authored examples import their shapes, styles, signals and 2D scene alias from
 `motiongfx_2d`. The shared lifecycle lives in `scenery_motiongfx`.
-`vello_winit_motiongfx::Window` samples that animation, paints it into a
+`scenery_player::Window` samples that animation, paints it into a
 Vello scene with a `motiongfx_2d::Painter` through
 `scenery_render_vello::Recorder`. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their
 custom Vello drawing. See [architecture](../../docs/architecture.md).

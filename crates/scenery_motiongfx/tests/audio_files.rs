@@ -3,7 +3,7 @@
 #![cfg(any(feature = "symphonia", feature = "rustysynth"))]
 
 use motiongfx::prelude::ms;
-use scenery_motiongfx::audio::Score;
+use scenery_motiongfx::audio::score;
 use scenery_motiongfx::{Animation, CompiledScene, Scene};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -111,7 +111,7 @@ mod wav {
         assert_eq!(sample.duration(), ms(100));
 
         let audio =
-            left(&Score::new(&compile([sample.play()])).render(RATE));
+            left(&score(&compile([sample.play()])).render(RATE));
         let level = audio[frames(ms(50))];
         assert!((level - 0.5).abs() < 1e-3, "{level}");
         // Rendering stops once nothing sounds: here, when the sample ends.
@@ -276,7 +276,7 @@ mod soundfont {
         let (_file, font) = piano();
         let piano = font.program(0);
         let audio = left(
-            &Score::new(&compile([piano.note(69).over(ms(200))]))
+            &score(&compile([piano.note(69).over(ms(200))]))
                 .render(RATE),
         );
         assert!(rms(&audio[frames(ms(50))..frames(ms(150))]) > 0.05);
@@ -289,11 +289,11 @@ mod soundfont {
         let (_file, font) = piano();
         let piano = font.program(0);
         let later = || piano.note(69).over(ms(600)).delay(ms(100));
-        let both = Score::new(&compile([all([
+        let both = score(&compile([all([
             piano.note(69).over(ms(300)),
             later(),
         ])]));
-        let alone = Score::new(&compile([later()]));
+        let alone = score(&compile([later()]));
         // One MIDI channel would end both notes at the first note-off.
         let window = frames(ms(450))..frames(ms(650));
         let both = rms(&left(&both.render(RATE))[window.clone()]);

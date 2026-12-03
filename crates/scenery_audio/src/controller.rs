@@ -120,7 +120,9 @@ impl Controller {
     ///
     /// Returns an error if the command queue is full, the backend cannot
     /// construct a voice at this rate, or `held` ends before it starts.
-    #[inline]
+    // Forced: the player calls this and `collect_finished` on every
+    // advance, and LLVM otherwise leaves them out of line.
+    #[inline(always)]
     pub fn schedule_at(
         &mut self,
         sound: &Sound,
@@ -138,7 +140,7 @@ impl Controller {
     }
 
     /// Frees finished voices on the host thread and retries a queued stop.
-    #[inline]
+    #[inline(always)]
     pub fn collect_finished(&mut self) {
         while self.finished.pop().is_ok() {}
         if self.stop_pending {

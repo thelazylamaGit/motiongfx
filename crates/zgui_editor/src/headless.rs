@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vello_winit_motiongfx::PlaybackConfig;
+use scenery_player::PlaybackConfig;
 use zgui::geom::{Css, CssPx, Device, DevicePx, Point, Size};
 use zgui::platform::{Surface, SurfaceEvent};
 use zgui::prelude::*;

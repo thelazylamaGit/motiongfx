@@ -12,8 +12,9 @@ current APIs, rationale and future options.
 | 2D state/storage, shape builders/handles, geometry, styles, attachments, 2D camera semantics | `motiongfx_2d` |
 | Font shaping/layout, glyph/source mappings and bounds | `scenery_text` |
 | Display list and Vello command recording | `scenery_render` |
-| Painting sampled objects into a sink, and its caches | `motiongfx_2d` (`Painter`) |
-| Native window/surface/clock/controls | `vello_winit_motiongfx` |
+| Painting sampled objects into a sink, and its caches | `motiongfx_2d` (`Painter`; `PaintedScene` is the scene as a `Movie`) |
+| What a player shows: duration, background, painting at a time | `scenery_render` (`Movie`, `View`) |
+| Native window/surface/clock/controls, for any `Movie` | `scenery_player`, `zgui_editor` |
 | Serialized documents, named registries and compilation | Existing `motiongfx_scene`, distinct from live authoring |
 
 No new state crate, timeline, ECS, 3D engine, scripting VM or compositor was
@@ -123,8 +124,10 @@ reads that layout and emits glyph runs with per-glyph colours and transforms,
 and an optional outline pass. Backend recorders split runs as required by
 their glyph APIs. See [scenery-2d.md](scenery-2d.md) for decisions and counts.
 
-The existing examples, hosts and editor still use `motiongfx_2d`; this
-standalone world has not yet replaced their authoring adapter. The planned
+The examples still author with `motiongfx_2d` and reach the hosts through
+`PaintedScene`; this standalone world has not yet replaced that authoring
+adapter. The player and editor play any `Movie` and depend on no MotionGfx
+crate. The planned
 audio boundary is audited in [scenery-audio-audit.md](scenery-audio-audit.md).
 
 ## Later mixed rendering
@@ -145,8 +148,22 @@ crate split alone.
 ## Audio extraction
 
 `scenery_audio` now owns resources, direct sound triggering, neutral timed scores,
-voices, mixing and CPAL device output. `scenery_motiongfx::audio` converts sounds
-to authoring events and drives them from compiled-scene playback. The old host
-uses that adapter. Graphics remain on `motiongfx_2d` during the next port;
-`scenery_winit` and editor migration are pending. See
+clock-driven playback (`Player`), voices, mixing and CPAL device output.
+`scenery_motiongfx::audio` converts sounds to authoring events and collects a
+compiled scene's `score`; the hosts take that score through
+`Window::audio(score)`. See
 [migration status and measurements](scenery-integration.md).
+
+## Repository split
+
+Dependencies run one way, from MotionGfx to Scenery, so the Scenery crates
+can live in their own repository:
+
+| Scenery repository | MotionGfx repository |
+| --- | --- |
+| `scenery_text`, `scenery_2d`, `scenery_audio`, `scenery_render`, `scenery_render_vello`, `scenery_render_vello_cpu`, `scenery_render_wgpu`, `scenery_player`, `zgui_editor` | `motiongfx`, `motiongfx_interp`, `peniko_motiongfx`, `motiongfx_scene`, the Bevy crates, `scenery_motiongfx`, `motiongfx_2d`, `vello_winit_example` |
+
+The examples stay with MotionGfx because they are authored with it; they
+reach the Scenery hosts through `PaintedScene` and `scenery_motiongfx::audio::score`.
+`scenery_render`'s independence test fails if a Scenery crate gains a
+MotionGfx dependency.

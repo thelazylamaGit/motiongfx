@@ -12,9 +12,9 @@ use criterion::{
 };
 use motiongfx_2d::{
     Animation, Circle, Color, CompiledScene, Painter, Rectangle,
-    Scene, Size, View,
+    Scene, Size,
 };
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, View};
 
 const VIEW: View = View {
     viewport: Size::new(1920.0, 1080.0),

@@ -8,45 +8,16 @@ mod text_cache;
 mod triangle_cache;
 
 use kurbo::{Affine, Point};
-use scenery_render::{Paint, Sink, StrokePaint};
+use scenery_render::{Paint, Sink, StrokePaint, View};
 
 use crate::{
     Canvas, Chevron, Circle, DrawObject, EndpointTip, Geometry, Line,
-    Model2d, Rectangle, Size, Triangle,
+    Model2d, Rectangle, Triangle,
 };
 use outline::Outline;
 use path_cache::PathGeometry;
 use text_cache::TextLayout;
 use triangle_cache::CachedTriangle;
-
-/// How a scene's canvas maps onto the pixels it is drawn into: the canvas
-/// (the scene's coordinate space, centred on the origin) is scaled to fit
-/// the viewport, then by the scale factor.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct View {
-    /// The drawing area, in logical pixels.
-    pub viewport: Size,
-    /// The part of the scene to fit into it.
-    pub canvas: Size,
-    /// Physical pixels per logical pixel.
-    pub scale_factor: f64,
-}
-
-impl View {
-    /// From canvas coordinates (y up) to the target's pixels (y down), for
-    /// a canvas looked at through `camera`.
-    fn screen(&self, camera: Affine) -> Affine {
-        let fit = (self.viewport.width / self.canvas.width)
-            .min(self.viewport.height / self.canvas.height);
-        Affine::scale(self.scale_factor)
-            * Affine::translate((
-                self.viewport.width / 2.0,
-                self.viewport.height / 2.0,
-            ))
-            * Affine::scale(fit)
-            * camera
-    }
-}
 
 /// Paints sampled 2D scenes into any [`Sink`]. Keep one per view and reuse
 /// it: it caches visible path ranges, text layout and rounded triangles
@@ -57,7 +28,8 @@ impl View {
 /// ```
 /// use motiongfx::prelude::s;
 /// use motiongfx_2d::prelude::*;
-/// use motiongfx_2d::{Painter, View};
+/// use motiongfx_2d::Painter;
+/// use scenery_render::View;
 /// use scenery_render_vello::Recorder;
 ///
 /// let mut scene = Scene::new();
@@ -121,7 +93,8 @@ impl Painter {
         view: View,
         sink: &mut impl Sink,
     ) {
-        let screen = view.screen(graphics.camera_transform());
+        let screen =
+            view.screen_transform(graphics.camera_transform());
         self.sync_caches(graphics);
         for object in graphics.draw_order() {
             match *object {

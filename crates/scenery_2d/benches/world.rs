@@ -21,9 +21,9 @@ use kurbo::{Affine, Size};
 use peniko::Color;
 use scenery_2d::{
     Chevron, Circle, Group, Line, NodeId, Painter, Path, Rectangle,
-    Transform, Triangle, View, World,
+    Transform, Triangle, World,
 };
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, View};
 
 const VIEW: View = View {
     viewport: Size::new(1920.0, 1080.0),

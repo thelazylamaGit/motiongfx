@@ -7,8 +7,8 @@ hierarchy for timeline lifetimes.
 
 ```rust
 use kurbo::Size;
-use scenery_2d::{Circle, Painter, Text, Transform, View, World};
-use scenery_render::DisplayList;
+use scenery_2d::{Circle, Painter, Text, Transform, World};
+use scenery_render::{DisplayList, View};
 use scenery_text::TextRange;
 
 let mut world = World::new();

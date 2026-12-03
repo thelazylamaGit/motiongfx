@@ -33,12 +33,12 @@ engine, build a complete editor, or introduce ECS.
 | [`peniko_motiongfx`](../crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
 | [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
 | [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. Built alongside `motiongfx_2d`; the authoring migration is pending. See [scenery-2d.md](scenery-2d.md). |
-| [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations, compiled-scene scores and clock-driven playback. |
-| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Only the `scenery_motiongfx` integration depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink. See [render.md](render.md). |
-| [`vello_winit_motiongfx`](../crates/vello_winit_motiongfx/README.md) | Native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio()` drives `scenery_motiongfx::audio` from the clock. |
-| [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the sampled scene into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `vello_winit_motiongfx`. Depends on a local zgui fork checkout (`../../zgui`). The examples use it with their `zgui` feature. |
+| [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations and compiled-scene scores. |
+| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. Only the `scenery_motiongfx` integration depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink, and its `PaintedScene` is a compiled scene as a `Movie`. See [render.md](render.md). |
+| [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
+| [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on a local zgui fork checkout (`../../zgui`). The examples use it with their `zgui` feature. |
 
-The two hosts have different jobs. `vello_winit_motiongfx` is the
+The two hosts have different jobs. `scenery_player` is the
 lightweight player: it is what a distributed single animation and the
 everyday example runs use, so it stays small in binary size and compile
 time, with its controls drawn by Vello and no UI framework. `zgui_editor` is
@@ -66,7 +66,7 @@ Implementation entry points:
   [painting](../crates/motiongfx_2d/src/paint/mod.rs) into a
   [sink](../crates/scenery_render/src/sink.rs).
 - [Direct update target borrowing](../crates/motiongfx_2d/src/updates.rs) and
-  [native host](../crates/vello_winit_motiongfx/src/lib.rs).
+  [native host](../crates/scenery_player/src/lib.rs).
 
 ## Shared model boundary
 
@@ -147,9 +147,10 @@ methods, so authoring stays free of graphics types.
    See [the authoring redesign](authoring-redesign.md) for the representation.
 4. Sampling applies the core timeline, then evaluates the bindings whose
    inputs may have changed, in the prepared dependency order.
-5. The host's `motiongfx_2d::Painter` paints sampled graphics into a
-   `scenery_render` sink; the Vello recorder writes them as scene
-   commands. The painter's caches initialize lazily on first painting and
+5. The host shows a `scenery_render::Movie`. For MotionGfx scenes that is
+   `motiongfx_2d::PaintedScene`, whose `Painter` paints the sampled
+   graphics into a `scenery_render` sink; the Vello recorder writes them as
+   scene commands. The painter's caches initialize lazily on first painting and
    remain outside sampled/baked subject state.
    Geometry/text caches can reuse prepared data, but this is not automatic
    retained-layer rendering or partial-screen invalidation.
@@ -534,8 +535,8 @@ combinators shift exactly like clips), so authoring never recomputes
 offsets. Core has no named markers; authoring maps each cue to its marker
 name or event payload after compiling, and `compiled.events::<E>()` reads
 events by payload type. `scenery_motiongfx::audio` makes the payloads (`note`,
-`play`), collects them with `Score::new(&compiled)`, renders offline, and
-plays live from the host clock. Sampling ignores events, so seeking and
+`play`) and collects them with `score(&compiled)`; `scenery_audio` renders
+offline and plays live from the host clock. Sampling ignores events, so seeking and
 visual sampling are unchanged. Sound plays during forward playback only.
 
 ## Future options, not implemented commitments

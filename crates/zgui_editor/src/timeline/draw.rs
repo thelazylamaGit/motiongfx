@@ -7,7 +7,7 @@
 //! follow the colour scheme. Everything here is in CSS pixels from the
 //! track's top-left corner.
 
-use vello_winit_motiongfx::PlaybackState;
+use scenery_player::PlaybackState;
 use zgui::canvas::{Brush, ShapeBuilder};
 use zgui::elements::kurbo::{BezPath, Rect, RoundedRect, Shape as _};
 use zgui::prelude::*;

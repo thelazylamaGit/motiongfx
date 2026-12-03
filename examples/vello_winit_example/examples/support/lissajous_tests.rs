@@ -45,7 +45,7 @@ fn frame(
     animation.sample(time);
     let mut frame = vello::Scene::new();
     let canvas = Size::new(CANVAS.0, CANVAS.1);
-    let view = motiongfx_2d::View {
+    let view = scenery_render::View {
         viewport: canvas,
         canvas,
         scale_factor: 1.0,

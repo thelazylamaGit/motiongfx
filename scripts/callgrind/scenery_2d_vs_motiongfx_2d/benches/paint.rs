@@ -8,20 +8,13 @@ use std::hint::black_box;
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use motiongfx_2d::{
     Animation, Circle, Color, CompiledScene, Painter, Rectangle, Scene, Size,
-    View,
 };
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, View};
 
 const VIEW: View = View {
     viewport: Size::new(1280.0, 720.0),
     canvas: Size::new(1920.0, 1080.0),
     scale_factor: 1.5,
-};
-
-const NEW_VIEW: scenery_2d::View = scenery_2d::View {
-    viewport: VIEW.viewport,
-    canvas: VIEW.canvas,
-    scale_factor: VIEW.scale_factor,
 };
 
 fn spot(index: usize) -> (f64, f64) {
@@ -486,7 +479,7 @@ fn old(animation: CompiledScene, caches: Caches) -> Old {
 fn new(world: scenery_2d::World, caches: Caches) -> New {
     let mut painter = scenery_2d::Painter::default();
     let mut list = DisplayList::new();
-    painter.paint(&world, NEW_VIEW, &mut list);
+    painter.paint(&world, VIEW, &mut list);
     if caches == Caches::Cold {
         painter = scenery_2d::Painter::default();
     }
@@ -528,7 +521,7 @@ fn with_motiongfx_2d((animation, mut painter, mut list): Old) -> Old {
 #[bench::texts_500(setup = new_texts_warm)]
 fn with_scenery_2d((world, mut painter, mut list): New) -> New {
     list.clear();
-    painter.paint(black_box(&world), NEW_VIEW, &mut list);
+    painter.paint(black_box(&world), VIEW, &mut list);
     (world, painter, list)
 }
 

@@ -6,18 +6,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use motiongfx_2d::View;
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, Movie, View};
 use scenery_render_wgpu::{Frame, Renderer, Target};
 use vello::kurbo::Size;
 use zgui::surface::{SurfaceRenderCx, SurfaceRenderer, wgpu};
 
-/// Draws the animation at the time the editor asks for. zgui calls it on
+/// Draws the movie at the time the editor asks for. zgui calls it on
 /// the first frame, after a resize, and each time the clock invalidates the
 /// surface.
-pub(crate) struct Preview {
-    animation: motiongfx_2d::CompiledScene,
-    painter: motiongfx_2d::Painter,
+pub(crate) struct Preview<M> {
+    movie: M,
     canvas: Size,
     /// The time to show, written by the editor's clock and controls.
     wanted: Rc<Cell<Duration>>,
@@ -30,16 +28,14 @@ pub(crate) struct Preview {
     reported: bool,
 }
 
-impl Preview {
+impl<M> Preview<M> {
     pub(crate) fn new(
-        animation: motiongfx_2d::CompiledScene,
-        painter: motiongfx_2d::Painter,
+        movie: M,
         canvas: Size,
         wanted: Rc<Cell<Duration>>,
     ) -> Self {
         Self {
-            animation,
-            painter,
+            movie,
             canvas,
             wanted,
             list: DisplayList::new(),
@@ -49,7 +45,7 @@ impl Preview {
     }
 }
 
-impl SurfaceRenderer for Preview {
+impl<M: Movie + 'static> SurfaceRenderer for Preview<M> {
     fn render(&mut self, cx: &mut SurfaceRenderCx<'_>) {
         let scale = f64::from(cx.scale);
         let viewport = Size::new(
@@ -57,13 +53,12 @@ impl SurfaceRenderer for Preview {
             f64::from(cx.size.height) / scale,
         );
         self.list.clear();
-        self.animation.sample(self.wanted.get());
         let view = View {
             viewport,
             canvas: self.canvas,
             scale_factor: scale,
         };
-        self.painter.paint(&self.animation, view, &mut self.list);
+        self.movie.paint(self.wanted.get(), view, &mut self.list);
         let renderer = self
             .renderer
             .get_or_insert_with(|| Renderer::new(cx.device));
@@ -74,7 +69,7 @@ impl SurfaceRenderer for Preview {
                 vello,
                 Frame {
                     list: &self.list,
-                    background: *self.animation.background(),
+                    background: self.movie.background(),
                     overlay: None,
                 },
                 Target {

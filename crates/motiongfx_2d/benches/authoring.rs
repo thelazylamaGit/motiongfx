@@ -25,11 +25,11 @@ use criterion::{
 };
 use motiongfx::prelude::{ease, ms};
 use motiongfx_2d::Painter;
-use motiongfx_2d::View;
 use motiongfx_2d::{
     Circle, Color, CompiledScene, Handle, Scene, Signal, Size,
     Spring, all, flow, signal, wait,
 };
+use scenery_render::View;
 use scenery_render_vello::Recorder;
 
 const SIZES: [usize; 2] = [1_000, 10_000];

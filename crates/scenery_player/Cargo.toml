@@ -1,19 +1,17 @@
 [package]
-name = "vello_winit_motiongfx"
-description = "Reusable Winit window and playback host for Vello MotionGfx animations."
+name = "scenery_player"
+description = "A Winit window that plays Scenery movies with Vello, with playback controls."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [features]
-# Play the scene's sound events (`Window::audio`) through the default
-# output device.
-audio = ["dep:scenery_motiongfx", "scenery_motiongfx/cpal"]
+# Play a score (`Window::audio`) through the default output device.
+audio = ["dep:scenery_audio", "scenery_audio/cpal"]
 
 [dependencies]
-scenery_motiongfx = { workspace = true, optional = true }
-motiongfx_2d = { workspace = true }
+scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
 scenery_render_vello = { workspace = true }
 scenery_render_wgpu = { workspace = true }

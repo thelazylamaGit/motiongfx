@@ -7,9 +7,9 @@ use gungraun::{library_benchmark, library_benchmark_group, main};
 use kurbo::Size;
 use peniko::Color;
 use scenery_2d::{
-    Circle, Group, NodeId, Painter, Rectangle, Transform, View, World,
+    Circle, Group, NodeId, Painter, Rectangle, Transform, World,
 };
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, View};
 
 const VIEW: View = View {
     viewport: Size::new(1920.0, 1080.0),

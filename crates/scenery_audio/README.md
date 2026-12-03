@@ -40,9 +40,11 @@ independent voices; sample buffers and fonts are not copied.
 `Score::new(duration, events)` accepts `SoundEvent::new(start, length, sound)`
 values in start order (as a timeline produces them) and indexes their ends. It can render
 offline with `render(rate)`, preserving a silent tail and voice releases. It
-does not evaluate an animation or advance a playback clock. Timeline
-adapters (`note`/`play` as animations, compiled-scene scores and synchronized
-playback) live in `scenery_motiongfx::audio`.
+does not evaluate an animation. `Player::with_controller(score, controller)`
+starts a score's sounds as a host's play clock moves (`advance(from, to)`,
+`stop_all`, `set_speed`), so playback hosts need no animation library.
+Timeline adapters (`note`/`play` as animations, a compiled scene's score)
+live in `scenery_motiongfx::audio`.
 
 Features: `fundsp` (default), `rustysynth`, `symphonia`, `cpal`. Generated
 samples and the mixer work with no default features. Voices share one engine:

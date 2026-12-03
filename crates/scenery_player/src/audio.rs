@@ -3,55 +3,57 @@
 //! or change of direction.
 
 use crate::{PlaybackMode, PlaybackState};
-use scenery_motiongfx::audio::{AudioOutput, OutputError, Score};
+use scenery_audio::{AudioOutput, OutputError, Player, Score};
 use std::time::Duration;
 
 /// The scene's audio output and what the clock did on the last tick.
 pub struct AudioSync {
-    output: AudioOutput,
+    player: Player,
+    // Sound stops when the stream is dropped.
+    _output: AudioOutput,
     mode: PlaybackMode,
     last: Option<PlaybackState>,
 }
 
 impl AudioSync {
-    /// Open the default output device for `animation`'s sound, or `None`
-    /// if it has none.
+    /// Open the default output device for `score`, or `None` if it has no
+    /// sound.
     ///
     /// # Errors
     ///
     /// If the scene has sound but the device fails to open. A preview is
     /// still useful without sound, so hosts report this and play on.
     pub fn open(
-        animation: &motiongfx_2d::CompiledScene,
+        score: Score,
         mode: PlaybackMode,
     ) -> Result<Option<Self>, OutputError> {
-        let score = Score::new(animation);
         if score.is_empty() {
             return Ok(None);
         }
-        let output = AudioOutput::open(score)?;
+        let (output, controller) = AudioOutput::open()?;
         Ok(Some(Self {
-            output,
+            player: Player::with_controller(score, controller),
+            _output: output,
             mode,
             last: None,
         }))
     }
 
     /// Play at `speed` times real time; see
-    /// [`Player::set_speed`](scenery_motiongfx::audio::Player::set_speed).
+    /// [`Player::set_speed`].
     ///
     /// # Panics
     ///
     /// If `speed` isn't a positive, finite number.
     #[track_caller]
     pub fn set_speed(&mut self, speed: f64) {
-        self.output.set_speed(speed);
+        self.player.set_speed(speed);
     }
 
     /// Scale the whole mix by `gain`, from 0 to 1; see
-    /// [`Player::set_volume`](scenery_motiongfx::audio::Player::set_volume).
+    /// [`Player::set_volume`].
     pub fn set_volume(&mut self, gain: f32) {
-        self.output.set_volume(gain);
+        self.player.set_volume(gain);
     }
 
     /// The clock moved from `before` to `after` in one tick. `before` is
@@ -67,9 +69,9 @@ impl AudioSync {
         {
             match action {
                 Action::Advance(from, to) => {
-                    self.output.advance(from, to)
+                    self.player.advance(from, to)
                 }
-                Action::Stop => self.output.stop_all(),
+                Action::Stop => self.player.stop_all(),
             }
         }
         self.last = Some(after);

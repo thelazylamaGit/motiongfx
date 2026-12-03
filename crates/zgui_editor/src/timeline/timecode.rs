@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use vello_winit_motiongfx::PlaybackState;
+use scenery_player::PlaybackState;
 
 use super::viewport::Viewport;
 

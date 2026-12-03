@@ -7,8 +7,8 @@ Scenery builder prototype verifies inline and borrowed computed inputs; it is
 not yet a public graphics API. See [migration status](../../docs/scenery-integration.md).
 
 The `audio` feature provides `scenery_motiongfx::audio`: samples and instruments
-whose `play`/`note` methods produce ordinary `Animation`s, `Score::new(&compiled)`
-for offline sound, and `Player` for clock-driven playback. `fundsp`, `rustysynth`,
+whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)`,
+which collects them for offline rendering or for `scenery_audio`'s clock-driven `Player`. `fundsp`, `rustysynth`,
 `symphonia` and `cpal` forward Scenery's backend features and enable `audio`.
 There are no default features. Direct triggering and device/mixer ownership
 belong to [scenery_audio](../scenery_audio/README.md).
@@ -16,13 +16,13 @@ belong to [scenery_audio](../scenery_audio/README.md).
 ```rust
 use motiongfx::prelude::ms;
 use scenery_motiongfx::{Scene, chain, wait};
-use scenery_motiongfx::audio::{Sample, Score}; // feature: audio
+use scenery_motiongfx::audio::{Sample, score}; // feature: audio
 
 let click = Sample::mono(48_000, vec![0.1; 480]);
 let scene = Scene::<()>::new().compile([
     chain([wait(ms(100)), click.play()]),
 ]);
-let samples = Score::new(&scene).render(48_000);
+let samples = score(&scene).render(48_000);
 ```
 
 See [architecture and direction](../../docs/architecture.md) for crate

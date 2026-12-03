@@ -5,20 +5,14 @@
 //! frame fingerprints must not change.
 
 use motiongfx_2d::{
-    Animation, Circle, Color, Painter, Rectangle, Scene, Size, View,
+    Animation, Circle, Color, Painter, Rectangle, Scene, Size,
 };
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, View};
 
 const VIEW: View = View {
     viewport: Size::new(1280.0, 720.0),
     canvas: Size::new(1920.0, 1080.0),
     scale_factor: 1.5,
-};
-
-const NEW_VIEW: scenery_2d::View = scenery_2d::View {
-    viewport: VIEW.viewport,
-    canvas: VIEW.canvas,
-    scale_factor: VIEW.scale_factor,
 };
 
 fn spot(index: usize) -> (f64, f64) {
@@ -135,7 +129,7 @@ fn new_frame(count: usize) -> String {
     }
     world.update();
     let mut list = DisplayList::new();
-    scenery_2d::Painter::default().paint(&world, NEW_VIEW, &mut list);
+    scenery_2d::Painter::default().paint(&world, VIEW, &mut list);
     format!("{:?}", list.items().collect::<Vec<_>>())
 }
 
@@ -369,7 +363,7 @@ fn new_shapes(count: usize) -> String {
     }
     world.update();
     let mut list = DisplayList::new();
-    scenery_2d::Painter::default().paint(&world, NEW_VIEW, &mut list);
+    scenery_2d::Painter::default().paint(&world, VIEW, &mut list);
     format!("{:?}", list.items().collect::<Vec<_>>())
 }
 
@@ -495,7 +489,7 @@ fn new_texts(count: usize) -> String {
     }
     world.update();
     let mut list = DisplayList::new();
-    scenery_2d::Painter::default().paint(&world, NEW_VIEW, &mut list);
+    scenery_2d::Painter::default().paint(&world, VIEW, &mut list);
     format!("{:?}", list.items().collect::<Vec<_>>())
 }
 

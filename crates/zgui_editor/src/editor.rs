@@ -5,8 +5,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use scenery_player::{PlaybackConfig, PlaybackMode};
+use scenery_render::Movie;
 use vello::kurbo::Size;
-use vello_winit_motiongfx::{PlaybackConfig, PlaybackMode};
 use zgui::prelude::*;
 use zgui::reactive::RenderEffect;
 use zgui_ui_tokens::prelude::ColorScheme;
@@ -21,27 +22,27 @@ use crate::timeline::{Viewport, ZOOM_STEP, timeline};
 const SHIFT_STEP: Duration = Duration::from_secs(1);
 
 /// What [`crate::Window::run`] hands to the view.
-pub(crate) struct Setup {
-    pub(crate) animation: motiongfx_2d::CompiledScene,
-    pub(crate) painter: motiongfx_2d::Painter,
+pub(crate) struct Setup<M> {
+    pub(crate) movie: M,
     pub(crate) canvas: Size,
     pub(crate) playback_mode: PlaybackMode,
     pub(crate) color_scheme: ColorScheme,
     #[cfg(feature = "audio")]
-    pub(crate) audio: bool,
+    pub(crate) score: Option<scenery_audio::Score>,
 }
 
 /// The editor: the preview filling the window above the timeline.
-pub(crate) fn editor(setup: Setup) -> impl IntoView {
-    let viewport = RwSignal::new_local(Viewport::whole(
-        setup.animation.duration(),
-    ));
-    let config = PlaybackConfig::new(setup.animation.duration())
-        .with_mode(setup.playback_mode);
+pub(crate) fn editor<M: Movie + 'static>(
+    setup: Setup<M>,
+) -> impl IntoView {
+    let duration = setup.movie.duration();
+    let viewport = RwSignal::new_local(Viewport::whole(duration));
+    let config =
+        PlaybackConfig::new(duration).with_mode(setup.playback_mode);
     #[cfg(feature = "audio")]
-    let (audio, status) = if setup.audio {
-        match vello_winit_motiongfx::audio::AudioSync::open(
-            &setup.animation,
+    let (audio, status) = if let Some(score) = setup.score {
+        match scenery_player::audio::AudioSync::open(
+            score,
             setup.playback_mode,
         ) {
             Ok(Some(audio)) => (Some(audio), SoundStatus::Playing),
@@ -61,12 +62,8 @@ pub(crate) fn editor(setup: Setup) -> impl IntoView {
     #[cfg(feature = "audio")]
     clock.attach_audio(audio);
 
-    let preview = Preview::new(
-        setup.animation,
-        setup.painter,
-        setup.canvas,
-        clock.wanted(),
-    );
+    let preview =
+        Preview::new(setup.movie, setup.canvas, clock.wanted());
     let sound = Sound::new(status, &clock);
     let surface = zgui::elements::surface()
         .class("preview")

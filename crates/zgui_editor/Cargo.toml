@@ -1,6 +1,6 @@
 [package]
 name = "zgui_editor"
-description = "A zgui editor window for previewing and scrubbing MotionGfx animations."
+description = "A zgui editor window for previewing and scrubbing Scenery movies."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,17 +8,16 @@ repository.workspace = true
 publish = false
 
 [features]
-# Play the scene's sound events (`Window::audio`) through the default
-# output device.
-audio = ["vello_winit_motiongfx/audio"]
+# Play a score (`Window::audio`) through the default output device.
+audio = ["scenery_player/audio", "dep:scenery_audio"]
 
 [dependencies]
-motiongfx_2d = { workspace = true }
+scenery_audio = { workspace = true, optional = true }
 scenery_render = { workspace = true }
 # Draws the preview: simple shapes instanced, the rest with zgui's Vello renderer.
 scenery_render_wgpu = { workspace = true }
 # The playback clock and audio sync the winit preview uses.
-vello_winit_motiongfx = { workspace = true }
+scenery_player = { workspace = true }
 vello = { workspace = true }
 zgui = { workspace = true }
 zgui-ui = { workspace = true }

@@ -1,5 +1,5 @@
-use super::{Mixer, Score};
-use scenery_audio::Controller;
+//! Starting a score's sounds as a host's play clock moves.
+use crate::{Controller, Mixer, Score, SoundEvent};
 use std::time::Duration;
 
 const LATENCY: Duration = Duration::from_millis(30);
@@ -35,7 +35,10 @@ impl Player {
         (Self::with_controller(score, controller), mixer)
     }
 
-    pub(super) fn with_controller(
+    /// Drives `score` through an existing controller, such as the one
+    /// `AudioOutput::open` returns for a device (feature `cpal`).
+    #[must_use]
+    pub fn with_controller(
         score: Score,
         controller: Controller,
     ) -> Self {
@@ -63,8 +66,7 @@ impl Player {
         let speed = self.speed;
         let controller = &mut self.controller;
         let skipped = &mut self.skipped;
-        let mut start = |event: &scenery_audio::SoundEvent,
-                         reached: Duration| {
+        let mut start = |event: &SoundEvent, reached: Duration| {
             let start = anchor.frame
                 + controller.frames(
                     anchor.elapsed
@@ -84,11 +86,11 @@ impl Player {
             }
         };
         if to >= from {
-            for event in self.score.0.starting_in(from, to) {
+            for event in self.score.starting_in(from, to) {
                 start(event, event.start);
             }
         } else {
-            for event in self.score.0.ending_in(to, from) {
+            for event in self.score.ending_in(to, from) {
                 start(event, event.end());
             }
         }

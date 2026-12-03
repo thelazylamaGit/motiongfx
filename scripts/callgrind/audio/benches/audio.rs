@@ -23,8 +23,17 @@ fn scene() -> CompiledScene<()> {
     ])])
 }
 
+#[cfg(not(feature = "integration"))]
+fn collect(scene: &CompiledScene<()>) -> Score {
+    Score::new(scene)
+}
+#[cfg(feature = "integration")]
+fn collect(scene: &CompiledScene<()>) -> Score {
+    scenery_motiongfx::audio::score(scene)
+}
+
 fn score() -> Score {
-    Score::new(&scene())
+    collect(&scene())
 }
 
 fn player() -> (Player, Mixer) {
@@ -35,7 +44,7 @@ fn player() -> (Player, Mixer) {
 fn collect_score(
     scene: CompiledScene<()>,
 ) -> (CompiledScene<()>, Score) {
-    let score = Score::new(black_box(&scene));
+    let score = collect(black_box(&scene));
     (scene, score)
 }
 

@@ -32,7 +32,7 @@ in 7b can only come from the new pipelines.
 | `scenery_render_vello_cpu` | `Renderer`: the sink drawing with `vello_cpu` into RGBA pixels |
 | `scenery_render_wgpu` | `Renderer`: simple shapes instanced, everything else through a Vello renderer it is lent |
 | `motiongfx_2d` | `Painter`: paints a `Canvas` into any sink, with the caches that needs (visible path ranges, triangle outlines, shaped text) and the font system; `View` |
-| hosts (`vello_winit_motiongfx`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`); the editor lends the renderer zgui's Vello renderer |
+| hosts (`scenery_player`, `zgui_editor`) | the GPU side: they paint into a `DisplayList` for `scenery_render_wgpu` (the winit host can choose Vello alone, recording through a `Recorder`); the editor lends the renderer zgui's Vello renderer |
 
 The sink and the display list don't depend on Vello, so `motiongfx_2d`
 (portable objects and geometry) depends only on `scenery_render`'s data

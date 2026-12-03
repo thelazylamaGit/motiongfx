@@ -12,7 +12,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use motiongfx_2d::{CompiledScene, Painter, Size, View};
+use motiongfx_2d::{CompiledScene, Painter, Size};
+use scenery_render::View;
 use scenery_render_vello::Recorder;
 
 #[path = "fingerprint.rs"]

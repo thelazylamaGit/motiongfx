@@ -75,13 +75,15 @@ and measured operations are identical. These are instructions, not timings.
 | --- | ---: | ---: | ---: |
 | Collect compiled-scene score | 15,741 | 15,549 | −1.220% |
 | Offline rendering | 3,457,204 | 3,457,205 | +0.00003% |
-| Live advance + callbacks | 3,877,986 | 3,876,946 | −0.027% |
+| Live advance + callbacks | 3,877,986 | 3,876,846 | −0.029% |
 
 Measured with one codegen unit per crate (`ab.sh` sets it): with the
 default partitioning the unchanged engine's render body reported +0.49%.
 Score construction takes events in start order, as the timeline produces
 them, and checks that order only in debug builds. The hot controller and score queries are `#[inline]` so live playback
-inlines across the new crate boundary as it did inside one crate. The
+inlines across crate boundaries as it did inside one crate; with the player
+in `scenery_audio`, `schedule_at` and `collect_finished` are
+`#[inline(always)]`, since LLVM otherwise kept them out of line (+0.095%). The
 offline renderer and voice engine keep their original algorithms. This
 workload does not benchmark synthesis or decoding.
 

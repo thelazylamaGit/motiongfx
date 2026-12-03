@@ -137,7 +137,9 @@ pub mod prelude {
 
 mod canvas;
 mod paint;
+mod painted_scene;
 mod rectangle;
 pub use canvas::{Canvas, DrawObject};
-pub use paint::{Painter, View};
+pub use paint::Painter;
+pub use painted_scene::PaintedScene;
 pub use rectangle::{Rectangle, RectangleId, anchor};

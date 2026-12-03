@@ -6,9 +6,9 @@ use std::sync::Arc;
 use kurbo::{Point, Size};
 use peniko::Color;
 use scenery_2d::scenery_text::{TextAlign, TextRange};
-use scenery_2d::{Id, Painter, Text, Transform, View, World};
+use scenery_2d::{Id, Painter, Text, Transform, World};
 use scenery_render::{
-    DisplayList, Glyph, GlyphStyle, GlyphTransform, Item,
+    DisplayList, Glyph, GlyphStyle, GlyphTransform, Item, View,
 };
 
 const VIEW: View = View {

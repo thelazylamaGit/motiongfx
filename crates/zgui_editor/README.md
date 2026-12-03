@@ -1,15 +1,15 @@
 # zgui_editor
 
-An editor window for MotionGfx animations, built with
+An editor window for Scenery movies (`scenery_render::Movie`), built with
 [zgui](https://github.com/zortax/zgui). The scene renders with Vello straight
 into a zgui surface on zgui's own GPU device (no copy), above a timeline:
 transport buttons (start, previous frame, play/pause, next frame, end), a
 `MM:SS:FF` timecode and frame counter at 60 fps, a speed menu, a volume
 control, and a ruler and lane with a playhead you drag to scrub.
 
-`Window` has the same builder as `vello_winit_motiongfx::Window` (`new`,
-`playback_mode`, `painter`, and `audio` with the `audio` feature), so the
-examples run in either host. Run them in the editor with the examples crate's
+`Window` has the same builder as `scenery_player::Window` (`new`,
+`playback_mode`, and `audio(score)` with the `audio` feature), so a movie
+runs in either host. Run them in the editor with the examples crate's
 `zgui` feature:
 
 ```sh

@@ -9,42 +9,13 @@ mod path;
 mod shapes;
 mod text;
 
-use kurbo::{Affine, Size};
-use scenery_render::Sink;
+use kurbo::Affine;
+use scenery_render::{Sink, View};
 
 use crate::World;
 use crate::kinds::Draws;
 use path::TrimmedPath;
 use shapes::Outline;
-
-/// How the canvas maps onto the pixels it is drawn into: the canvas (the
-/// scene's coordinate space, centred on the origin) is scaled to fit the
-/// viewport, then by the scale factor.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct View {
-    /// The drawing area, in logical pixels.
-    pub viewport: Size,
-    /// The part of the canvas to fit into it.
-    pub canvas: Size,
-    /// Physical pixels per logical pixel.
-    pub scale_factor: f64,
-}
-
-impl View {
-    /// From canvas coordinates (y up) to the target's pixels (y down), for
-    /// a canvas seen through `camera`.
-    fn screen(&self, camera: Affine) -> Affine {
-        let fit = (self.viewport.width / self.canvas.width)
-            .min(self.viewport.height / self.canvas.height);
-        Affine::scale(self.scale_factor)
-            * Affine::translate((
-                self.viewport.width / 2.0,
-                self.viewport.height / 2.0,
-            ))
-            * Affine::scale(fit)
-            * camera
-    }
-}
 
 /// Paints a [`World`] into any [`Sink`]. Keep one per view and reuse it:
 /// it keeps triangle and chevron outlines and trimmed paths between
@@ -53,8 +24,8 @@ impl View {
 /// # Examples
 ///
 /// ```
-/// use scenery_2d::{Circle, Painter, View, World};
-/// use scenery_render::DisplayList;
+/// use scenery_2d::{Circle, Painter, World};
+/// use scenery_render::{DisplayList, View};
 /// use kurbo::Size;
 ///
 /// let mut world = World::new();
@@ -106,7 +77,8 @@ impl Painter {
             .target
             .and_then(|target| world.world_transform(target))
             .unwrap_or(Affine::IDENTITY);
-        let screen = view.screen(camera.view_transform(target));
+        let screen =
+            view.screen_transform(camera.view_transform(target));
         let kinds = world.kinds();
         self.triangles.resize_with(kinds.triangles.len(), || None);
         self.chevrons.resize_with(kinds.chevrons.len(), || None);

@@ -41,7 +41,7 @@ pub use kinds::{
     Chevron, Circle, Group, Kind, Line, LineTip, Path, Rectangle,
     Selection, Text, TipShape, Triangle, anchor,
 };
-pub use paint::{Painter, View};
+pub use paint::Painter;
 /// Text shaping and layout, whose types [`Text`] uses.
 pub use scenery_text;
 pub use storage::Id;

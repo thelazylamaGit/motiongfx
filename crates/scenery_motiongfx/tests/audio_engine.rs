@@ -10,7 +10,7 @@ use motiongfx::prelude::{ms, s};
 use scenery_motiongfx::audio::fundsp::prelude32::{
     adsr_live, sine_hz,
 };
-use scenery_motiongfx::audio::{Instrument, Player, Sample, Score};
+use scenery_motiongfx::audio::{Instrument, Player, Sample, score};
 use scenery_motiongfx::{
     Animation, CompiledScene, Scene, all, chain, flow, wait,
 };
@@ -60,7 +60,7 @@ fn sine() -> Instrument {
 #[test]
 fn sounds_start_at_their_exact_frame() {
     let audio = left(
-        &Score::new(&compile([chain([
+        &score(&compile([chain([
             wait(ms(37)),
             dc(0.25, ms(10)).play(),
         ])]))
@@ -77,7 +77,7 @@ fn sounds_start_at_their_exact_frame() {
 fn overlapping_plays_layer() {
     let click = dc(0.1, ms(100));
     let audio = left(
-        &Score::new(&compile([all([
+        &score(&compile([all([
             click.play(),
             click.gain(2.0).play().delay(ms(50)),
         ])]))
@@ -92,11 +92,11 @@ fn overlapping_plays_layer() {
 fn releasing_a_note_leaves_an_overlapping_same_pitch_note_sounding() {
     let sine = sine();
     let later = || sine.note(69).over(ms(600)).delay(ms(100));
-    let both = Score::new(&compile([all([
+    let both = score(&compile([all([
         sine.note(69).over(ms(300)),
         later(),
     ])]));
-    let alone = Score::new(&compile([later()]));
+    let alone = score(&compile([later()]));
     // After the first note has been released and rung out, only the
     // second is sounding, exactly as if it had played alone.
     let window = frames(ms(450))..frames(ms(650));
@@ -113,9 +113,8 @@ fn the_oldest_voice_is_stolen_beyond_the_limit() {
     let quiet = dc(0.01, s(1));
     let plays = std::iter::once(loud.play())
         .chain((0..32).map(|_| quiet.play()));
-    let audio = left(
-        &Score::new(&compile([flow(ms(1), plays)])).render(RATE),
-    );
+    let audio =
+        left(&score(&compile([flow(ms(1), plays)])).render(RATE));
     // 21 voices have started by 20 ms: the loud one and 20 quiet ones.
     close(
         audio[frames(ms(20))],
@@ -132,8 +131,7 @@ fn stop_all_silences_and_a_resume_starts_only_later_events() {
         dc(0.1, s(1)).play(),
         dc(0.2, ms(100)).play().delay(ms(500)),
     ])]);
-    let (mut player, mut mixer) =
-        Player::new(Score::new(&scene), RATE);
+    let (mut player, mut mixer) = Player::new(score(&scene), RATE);
     let latency = frames(ms(30));
 
     player.advance(Duration::ZERO, ms(20));
@@ -170,8 +168,7 @@ fn a_loop_wrap_keeps_the_spacing_between_events() {
         dc(0.2, ms(5)).play().delay(ms(90)),
         wait(ms(100)),
     ])]);
-    let (mut player, mut mixer) =
-        Player::new(Score::new(&scene), RATE);
+    let (mut player, mut mixer) = Player::new(score(&scene), RATE);
     player.advance(Duration::ZERO, ms(50));
     player.advance(ms(50), ms(100));
     // The loop wraps back to the start.
@@ -197,8 +194,7 @@ fn playing_backwards_starts_events_at_their_ends_in_reverse_order() {
         dc(0.2, ms(50)).play().delay(ms(200)),
         wait(ms(400)),
     ])]);
-    let (mut player, mut mixer) =
-        Player::new(Score::new(&scene), RATE);
+    let (mut player, mut mixer) = Player::new(score(&scene), RATE);
     player.advance(ms(400), ms(300));
     player.advance(ms(300), ms(0));
     let mut audio = vec![0.0; 2 * frames(ms(600))];
@@ -228,8 +224,7 @@ fn a_slower_speed_spreads_events_and_holds_them_longer() {
         dc(0.1, ms(20)).play(),
         dc(0.2, ms(20)).play().delay(ms(100)),
     ])]);
-    let (mut player, mut mixer) =
-        Player::new(Score::new(&scene), RATE);
+    let (mut player, mut mixer) = Player::new(score(&scene), RATE);
     player.set_speed(0.5);
     player.advance(Duration::ZERO, ms(150));
     let mut audio = vec![0.0; 2 * frames(ms(400))];
@@ -247,8 +242,7 @@ fn a_slower_speed_spreads_events_and_holds_them_longer() {
 #[test]
 fn volume_ramps_to_its_new_level() {
     let scene = compile([dc(0.4, s(1)).play()]);
-    let (mut player, mut mixer) =
-        Player::new(Score::new(&scene), RATE);
+    let (mut player, mut mixer) = Player::new(score(&scene), RATE);
     player.set_volume(0.5);
     player.advance(Duration::ZERO, ms(10));
     let mut audio = vec![0.0; 2 * frames(ms(100))];
@@ -275,7 +269,7 @@ fn offline_render_covers_the_scene_and_release_tails() {
         sine.note(69).over(ms(100)),
         wait(s(1)),
     ])]);
-    let audio = Score::new(&scene).render(RATE);
+    let audio = score(&scene).render(RATE);
     let end = frames(scene.duration());
     assert!(audio.len() / 2 >= end, "covers the scene");
     assert!(audio.len() / 2 < end + 64, "and stops when silent");
@@ -286,7 +280,7 @@ fn offline_render_covers_the_scene_and_release_tails() {
 
     // A note at the very end rings on past the scene.
     let scene = compile([sine.note(69)]);
-    let audio = Score::new(&scene).render(RATE);
+    let audio = score(&scene).render(RATE);
     assert!(
         audio.len() / 2 > frames(scene.duration()) + frames(ms(15))
     );
@@ -296,7 +290,7 @@ fn offline_render_covers_the_scene_and_release_tails() {
 fn velocity_and_gain_scale_the_output() {
     let sine = sine();
     let peak = |note: Animation<()>| {
-        let audio = left(&Score::new(&compile([note])).render(RATE));
+        let audio = left(&score(&compile([note])).render(RATE));
         audio.iter().fold(0.0f32, |peak, s| peak.max(s.abs()))
     };
     let full = peak(sine.note(69));

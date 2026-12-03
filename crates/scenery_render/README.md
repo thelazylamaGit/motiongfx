@@ -46,6 +46,13 @@ assert_eq!(list.len(), 1);
 | [`scenery_render_wgpu`](../scenery_render_wgpu/README.md) | instanced wgpu pipelines, Vello for the rest (in progress) |
 
 The `test-util` feature exposes `test_util::frame`, one of every kind of
-item, for backend crates' tests. MotionGfx scenes are painted by
-`motiongfx_2d::Painter`. No `scenery_*` crate may depend on a MotionGfx
-crate; a test in this crate checks the workspace's manifests.
+item, for backend crates' tests.
+
+A `Movie` is what a player shows: a duration, a background colour, and
+`paint(time, view, sink)`, which must give the same picture for a time
+however it was reached. `View` fits a canvas (centred on the origin, y up)
+into a viewport; `screen_transform(camera)` gives the matching transform.
+`scenery_player` and `zgui_editor` play any movie.
+
+No `scenery_*` crate may depend on a MotionGfx crate; a test in this crate
+checks the workspace's manifests.

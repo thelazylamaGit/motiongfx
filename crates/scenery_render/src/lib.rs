@@ -1,5 +1,5 @@
-//! What a 2D frame draws: the [`Sink`] a painter sends items to, and the
-//! [`DisplayList`] that records them.
+//! What a 2D frame draws: the [`Sink`] a painter sends items to, the
+//! [`DisplayList`] that records them, and the [`Movie`] a player shows.
 //!
 //! Backends are separate crates, each implementing the sink in its own
 //! form: `scenery_render_vello` records into a `vello::Scene`,
@@ -33,11 +33,13 @@
 #![warn(missing_docs)]
 
 mod display_list;
+mod movie;
 mod sink;
 #[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
 
 pub use display_list::{DisplayList, Item};
+pub use movie::{Movie, View};
 pub use sink::{
     Glyph, GlyphRun, GlyphStyle, GlyphTransform, Paint, Sink,
     StrokePaint,

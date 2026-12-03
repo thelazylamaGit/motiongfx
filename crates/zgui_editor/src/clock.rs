@@ -10,9 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use vello_winit_motiongfx::{
-    Playback, PlaybackConfig, PlaybackState,
-};
+use scenery_player::{Playback, PlaybackConfig, PlaybackState};
 use zgui::prelude::*;
 use zgui::view::FrameHandle;
 use zgui::vocab::Timestamp;
@@ -54,7 +52,7 @@ struct ClockInner {
     /// What repeated J or L presses multiply it by; one of [`SHUTTLE`].
     shuttle: f64,
     #[cfg(feature = "audio")]
-    audio: Option<vello_winit_motiongfx::audio::AudioSync>,
+    audio: Option<scenery_player::audio::AudioSync>,
 }
 
 impl ClockInner {
@@ -118,7 +116,7 @@ impl Clock {
     #[cfg(feature = "audio")]
     pub(crate) fn attach_audio(
         &self,
-        audio: Option<vello_winit_motiongfx::audio::AudioSync>,
+        audio: Option<scenery_player::audio::AudioSync>,
     ) {
         self.inner.borrow_mut().audio = audio;
     }

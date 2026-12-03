@@ -30,6 +30,7 @@ mod load_error;
 #[cfg(feature = "cpal")]
 mod output;
 mod pitch;
+mod player;
 mod sample;
 mod score;
 mod sound;
@@ -47,6 +48,7 @@ pub use load_error::LoadError;
 #[cfg(feature = "cpal")]
 pub use output::{AudioOutput, OutputError};
 pub use pitch::Pitch;
+pub use player::Player;
 pub use sample::{AtGain, Sample};
 pub use score::{Score, SoundEvent};
 pub use sound::Sound;

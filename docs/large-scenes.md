@@ -344,7 +344,7 @@ Everything compiled is plain data, or a reference to a named function:
 | `motiongfx_audio` | `Param<u8>` pitch in note templates; nothing else, since events arrive as today | 4 |
 | `wgpu_motiongfx` (new) | instanced simple shapes, persistent buffers, uploads of changed ranges | 3 |
 | `vello_motiongfx` | draw Batches (phase 2); compose with the instanced pass; cache static encodings | 2, 3 |
-| `vello_winit_motiongfx`, `zgui_editor` | pass device, encoder and targets; editor rows for streams | 3, 8 |
+| `scenery_player`, `zgui_editor` | pass device, encoder and targets; editor rows for streams | 3, 8 |
 | `motiongfx_scene` | templates, streams, Batches, named functions, expression nodes | 8 |
 | examples | sorting rewrite (phase 4); particles example (phase 6) | 4, 6 |
 

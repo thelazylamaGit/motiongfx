@@ -67,7 +67,7 @@ let track = [
 - [`motiongfx_2d`](crates/motiongfx_2d): portable 2D objects, styles and geometry.
 - [`scenery_render`](crates/scenery_render): what a frame draws, with the
   `scenery_render_*` backend crates (Vello, `vello_cpu`, wgpu) that draw it.
-- [`vello_winit_motiongfx`](crates/vello_winit_motiongfx): native preview host.
+- [`scenery_player`](crates/scenery_player): native preview host.
 - [`bevy_motiongfx`](crates/bevy_motiongfx): the Bevy backend.
 - [Moxie](https://github.com/voxell-tech/moxie): a visual editor for
   MotionGfx.

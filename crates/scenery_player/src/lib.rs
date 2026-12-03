@@ -1,25 +1,39 @@
-//! A native preview window for MotionGfx animations: renders a compiled
-//! scene with Vello and adds play/pause and scrubbing controls.
+//! A native window that plays a [`Movie`] with Vello and adds play/pause
+//! and scrubbing controls. Any animation system can provide the movie.
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use motiongfx_2d::prelude::*;
-//! use vello_winit_motiongfx::Window;
+//! use scenery_player::Window;
+//! use scenery_render::{Movie, Paint, Sink, View};
+//! use vello::kurbo::{Affine, Circle};
+//! use vello::peniko::Color;
 //!
-//! let mut scene = Scene::new();
-//! let dot = scene.add(Circle::new(20.0));
-//! let animation = scene.compile([
-//!     dot.position_x().to(200.0).over(Duration::from_millis(800)),
-//! ]);
-//! Window::new("Moving dot", (800.0, 450.0)).run(animation)?;
+//! /// A dot moving right for a second.
+//! struct Dot;
+//!
+//! impl Movie for Dot {
+//!     fn duration(&self) -> Duration {
+//!         Duration::from_secs(1)
+//!     }
+//!     fn background(&self) -> Color {
+//!         Color::BLACK
+//!     }
+//!     fn paint(&mut self, time: Duration, view: View, sink: &mut impl Sink) {
+//!         let x = 200.0 * time.as_secs_f64();
+//!         let place = view.screen_transform(Affine::translate((x, 0.0)));
+//!         let fill = Paint { fill: Some(Color::WHITE), stroke: None };
+//!         sink.circle(place, Circle::new((0.0, 0.0), 20.0), fill);
+//!     }
+//! }
+//!
+//! Window::new("Moving dot", (800.0, 450.0)).run(Dot)?;
 //! # Ok::<(), winit::error::EventLoopError>(())
 //! ```
 //!
-//! For custom drawing without a compiled scene, implement [`VelloDemo`]
-//! and run it with [`VelloWinitApp`].
+//! For custom drawing without a timeline, implement [`VelloDemo`] and run
+//! it with [`VelloWinitApp`].
 #![warn(missing_docs)]
-use motiongfx_2d::View;
-use scenery_render::DisplayList;
+use scenery_render::{DisplayList, Movie, View};
 use scenery_render_vello::Recorder;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -45,16 +59,15 @@ pub use playback::{
     Playback, PlaybackConfig, PlaybackMode, PlaybackState,
 };
 
-/// A preview window for a compiled scene. Playback runs for the
-/// animation's duration.
+/// A preview window for a [`Movie`]. Playback runs for the movie's
+/// duration.
 pub struct Window {
     title: &'static str,
     canvas: Size,
     playback_mode: PlaybackMode,
     backend: Backend,
-    painter: motiongfx_2d::Painter,
     #[cfg(feature = "audio")]
-    audio: bool,
+    score: Option<scenery_audio::Score>,
 }
 
 impl Window {
@@ -83,20 +96,19 @@ impl Window {
             canvas,
             playback_mode: PlaybackMode::Once,
             backend: Backend::default(),
-            painter: motiongfx_2d::Painter::default(),
             #[cfg(feature = "audio")]
-            audio: false,
+            score: None,
         }
     }
 
-    /// Play the scene's sound events (notes and samples from
-    /// `scenery_motiongfx::audio`) through the default output device. Sound plays
-    /// while time moves forwards and stops on a pause, seek or reverse;
-    /// resuming starts with the events after the new time. If the device
-    /// can't be opened, the preview runs silently and says why on stderr.
+    /// Play `score` through the default output device, in time with the
+    /// movie. Sound plays while time moves forwards and stops on a pause,
+    /// seek or reverse; resuming starts with the events after the new
+    /// time. If the device can't be opened, the preview runs silently and
+    /// says why on stderr.
     #[cfg(feature = "audio")]
-    pub fn audio(mut self) -> Self {
-        self.audio = true;
+    pub fn audio(mut self, score: scenery_audio::Score) -> Self {
+        self.score = Some(score);
         self
     }
 
@@ -112,14 +124,7 @@ impl Window {
         self
     }
 
-    /// Paint with `painter`, for example one with extra fonts registered
-    /// through `Painter::fonts_mut()`.
-    pub fn painter(mut self, painter: motiongfx_2d::Painter) -> Self {
-        self.painter = painter;
-        self
-    }
-
-    /// Open the window and play `animation` until the window is closed.
+    /// Open the window and play `movie` until the window is closed.
     ///
     /// # Errors
     ///
@@ -130,23 +135,19 @@ impl Window {
     /// If the window, GPU surface or Vello renderer can't be created.
     pub fn run(
         self,
-        animation: motiongfx_2d::CompiledScene,
+        movie: impl Movie,
     ) -> Result<(), winit::error::EventLoopError> {
         let event_loop = winit::event_loop::EventLoop::new()?;
         #[cfg(feature = "audio")]
-        let audio = self
-            .audio
-            .then(|| {
-                audio::AudioSync::open(&animation, self.playback_mode)
-                    .unwrap_or_else(|error| {
-                        eprintln!("playing without sound: {error}");
-                        None
-                    })
-            })
-            .flatten();
-        let mut app = VelloWinitApp::new(AnimationDemo {
-            animation,
-            painter: self.painter,
+        let audio = self.score.and_then(|score| {
+            audio::AudioSync::open(score, self.playback_mode)
+                .unwrap_or_else(|error| {
+                    eprintln!("playing without sound: {error}");
+                    None
+                })
+        });
+        let mut app = VelloWinitApp::new(MovieDemo {
+            movie,
             title: self.title,
             canvas: self.canvas,
             viewport: self.canvas,
@@ -161,16 +162,15 @@ impl Window {
     }
 }
 
-struct AnimationDemo {
-    painter: motiongfx_2d::Painter,
-    animation: motiongfx_2d::CompiledScene,
+struct MovieDemo<M> {
+    movie: M,
     title: &'static str,
     canvas: Size,
     viewport: Size,
     playback_mode: PlaybackMode,
 }
 
-impl VelloDemo for AnimationDemo {
+impl<M: Movie> VelloDemo for MovieDemo<M> {
     fn window_title(&self) -> &'static str {
         self.title
     }
@@ -181,11 +181,11 @@ impl VelloDemo for AnimationDemo {
         self.viewport = size;
     }
     fn playback_config(&self) -> PlaybackConfig {
-        PlaybackConfig::new(self.animation.duration())
+        PlaybackConfig::new(self.movie.duration())
             .with_mode(self.playback_mode)
     }
     fn background(&self) -> Color {
-        *self.animation.background()
+        self.movie.background()
     }
     fn rebuild_scene(
         &mut self,
@@ -193,14 +193,9 @@ impl VelloDemo for AnimationDemo {
         dpi: f64,
         playback: PlaybackState,
     ) {
-        self.animation.sample(playback.time);
-        let view = View {
-            viewport: self.viewport,
-            canvas: self.canvas,
-            scale_factor: dpi,
-        };
-        self.painter.paint(
-            &self.animation,
+        let view = self.view(dpi);
+        self.movie.paint(
+            playback.time,
             view,
             &mut Recorder::new(scene),
         );
@@ -211,14 +206,19 @@ impl VelloDemo for AnimationDemo {
         dpi: f64,
         playback: PlaybackState,
     ) -> bool {
-        self.animation.sample(playback.time);
-        let view = View {
+        let view = self.view(dpi);
+        self.movie.paint(playback.time, view, list);
+        true
+    }
+}
+
+impl<M> MovieDemo<M> {
+    fn view(&self, dpi: f64) -> View {
+        View {
             viewport: self.viewport,
             canvas: self.canvas,
             scale_factor: dpi,
-        };
-        self.painter.paint(&self.animation, view, list);
-        true
+        }
     }
 }
 

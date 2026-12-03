@@ -78,7 +78,7 @@ Scenery shared libraries (no MotionGfx dependency, no world of their own)
                        pipelines, Vello for general vectors; later atlases,
                        layers, effects, retained recordings for UI)
   scenery_winit        window, surface, input events, accessibility adapter,
-                       frame loop               (window half of vello_winit_motiongfx)
+                       frame loop               (window half of scenery_player)
   scenery_audio        instruments, voices, mixer, output (engine half of motiongfx_audio)
 
 Scenery 2D world (no MotionGfx dependency)
@@ -108,7 +108,7 @@ Unchanged and outside this work: bevy_motiongfx (excluded from the workspace)
 
 Removed at completion: `motiongfx_2d`, `motiongfx_authoring`, `motiongfx_text`,
 `motiongfx_audio`, `peniko_motiongfx`, `vello_motiongfx`,
-`vello_winit_motiongfx`. Their contents move as listed.
+`scenery_player`. Their contents move as listed.
 
 Guard rule: no `scenery_*` crate except the integration depends on a
 `motiongfx` crate, apart from `motiongfx_interp` (easing and springs, which
@@ -143,9 +143,9 @@ gather and outside users to serve.
 | `motiongfx_audio`: synthesis, samples, voices, output | `scenery_audio` |
 | `motiongfx_audio`: `instrument.note(..)` as an `Animation` | `scenery_motiongfx` (`audio` feature) |
 | `vello_motiongfx`: drawing, caches | `scenery_render` (drawing API) and `scenery_2d` (walking the canvas world into it) |
-| `vello_winit_motiongfx`: window, surface, event loop | `scenery_winit` |
-| `vello_winit_motiongfx`: clock, play/pause/seek, audio sync | `scenery_motiongfx::playback` |
-| `vello_winit_motiongfx`: keyboard controls, preview window | `scenery_motiongfx`, `player` feature |
+| `scenery_player`: window, surface, event loop | `scenery_winit` |
+| `scenery_player`: clock, play/pause/seek, audio sync | `scenery_motiongfx::playback` |
+| `scenery_player`: keyboard controls, preview window | `scenery_motiongfx`, `player` feature |
 
 ## MotionGfx changes
 
@@ -778,7 +778,7 @@ independent of it and can come in any order.
 | 4 | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `scenery_motiongfx` | Misuse is a compile error; no behaviour change |
 | 5 | Dense sampling plan in core: lens, subject, ease and interpolation resolved once when compiling, sorted by source type and field | `motiongfx` | Sampling A/B measured; backward seeks still tested |
 | 5b | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
-| 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `vello_winit_motiongfx` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
+| 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `scenery_player` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
 | 7 | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
 | 8 | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; Integration-owned inline-input builders checked for inference and errors; no Scenery extension hooks. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
 

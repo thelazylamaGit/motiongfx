@@ -1,21 +1,36 @@
-//! An editor window for MotionGfx animations, built with zgui: the scene
-//! renders with Vello into the window's own GPU device, above a timeline
-//! with play/pause and a scrubber.
+//! An editor window for a [`Movie`], built with zgui: the movie renders
+//! with Vello into the window's own GPU device, above a timeline with
+//! play/pause and a scrubber.
 //!
-//! [`Window`] has the same builder as `vello_winit_motiongfx::Window`, so
-//! an example can run in either host.
+//! [`Window`] has the same builder as `scenery_player::Window`, so a
+//! movie can run in either host.
 //!
 //! ```no_run
 //! use std::time::Duration;
-//! use motiongfx_2d::prelude::*;
+//! use scenery_render::{Movie, Paint, Sink, View};
+//! use vello::kurbo::{Affine, Circle};
+//! use vello::peniko::Color;
 //! use zgui_editor::Window;
 //!
-//! let mut scene = Scene::new();
-//! let dot = scene.add(Circle::new(20.0));
-//! let animation = scene.compile([
-//!     dot.position_x().to(200.0).over(Duration::from_millis(800)),
-//! ]);
-//! Window::new("Moving dot", (800.0, 450.0)).run(animation)?;
+//! /// A dot moving right for a second.
+//! struct Dot;
+//!
+//! impl Movie for Dot {
+//!     fn duration(&self) -> Duration {
+//!         Duration::from_secs(1)
+//!     }
+//!     fn background(&self) -> Color {
+//!         Color::BLACK
+//!     }
+//!     fn paint(&mut self, time: Duration, view: View, sink: &mut impl Sink) {
+//!         let x = 200.0 * time.as_secs_f64();
+//!         let place = view.screen_transform(Affine::translate((x, 0.0)));
+//!         let fill = Paint { fill: Some(Color::WHITE), stroke: None };
+//!         sink.circle(place, Circle::new((0.0, 0.0), 20.0), fill);
+//!     }
+//! }
+//!
+//! Window::new("Moving dot", (800.0, 450.0)).run(Dot)?;
 //! # Ok::<(), zgui_editor::Error>(())
 //! ```
 #![warn(missing_docs)]
@@ -30,24 +45,24 @@ mod preview;
 mod theme;
 mod timeline;
 
+pub use scenery_player::PlaybackMode;
+use scenery_render::Movie;
 use vello::kurbo::Size;
-pub use vello_winit_motiongfx::PlaybackMode;
 pub use zgui_ui_tokens::prelude::ColorScheme;
 
 /// What stopped the editor: a desktop that would not open a window, or a
 /// machine with no usable graphics device.
 pub type Error = zgui::Error;
 
-/// An editor window for a compiled scene. Playback runs for the
-/// animation's duration.
+/// An editor window for a [`Movie`]. Playback runs for the movie's
+/// duration.
 pub struct Window {
     title: &'static str,
     canvas: Size,
     playback_mode: PlaybackMode,
-    painter: motiongfx_2d::Painter,
     color_scheme: ColorScheme,
     #[cfg(feature = "audio")]
-    audio: bool,
+    score: Option<scenery_audio::Score>,
 }
 
 impl Window {
@@ -75,22 +90,20 @@ impl Window {
             title,
             canvas: Size::new(width, height),
             playback_mode: PlaybackMode::Once,
-            painter: motiongfx_2d::Painter::default(),
             color_scheme: ColorScheme::Dark,
             #[cfg(feature = "audio")]
-            audio: false,
+            score: None,
         }
     }
 
-    /// Play the scene's sound events (notes and samples from
-    /// `scenery_motiongfx::audio`) through the default output device. Sound follows
-    /// the clock: forwards, mirrored while playing backwards, and at the
-    /// playing speed as a change of tempo; a pause or seek stops it. If
-    /// the device can't be opened, the editor runs silently, says why on
-    /// stderr, and shows its volume control disabled.
+    /// Play `score` through the default output device, in time with the
+    /// movie. Sound follows the clock: forwards, mirrored while playing
+    /// backwards, and at the playing speed as a change of tempo; a pause
+    /// or seek stops it. If the device can't be opened, the editor runs
+    /// silently, says why on stderr, and shows its volume control disabled.
     #[cfg(feature = "audio")]
-    pub fn audio(mut self) -> Self {
-        self.audio = true;
+    pub fn audio(mut self, score: scenery_audio::Score) -> Self {
+        self.score = Some(score);
         self
     }
 
@@ -107,14 +120,7 @@ impl Window {
         self
     }
 
-    /// Paint with `painter`, for example one with extra fonts registered
-    /// through `Painter::fonts_mut()`.
-    pub fn painter(mut self, painter: motiongfx_2d::Painter) -> Self {
-        self.painter = painter;
-        self
-    }
-
-    /// Open the window and play `animation` until the window is closed.
+    /// Open the window and play `movie` until the window is closed.
     ///
     /// # Errors
     ///
@@ -122,22 +128,21 @@ impl Window {
     ///
     /// # Panics
     ///
-    /// If the animation has no duration, or the Vello renderer can't be
+    /// If the movie has no duration, or the Vello renderer can't be
     /// created on the window's device.
     pub fn run(
         self,
-        animation: motiongfx_2d::CompiledScene,
+        movie: impl Movie + 'static,
     ) -> Result<(), Error> {
         let title = self.title;
         let (width, height) = (self.canvas.width, self.canvas.height);
         let mut setup = Some(editor::Setup {
-            animation,
-            painter: self.painter,
+            movie,
             canvas: self.canvas,
             playback_mode: self.playback_mode,
             color_scheme: self.color_scheme,
             #[cfg(feature = "audio")]
-            audio: self.audio,
+            score: self.score,
         });
         zgui::app()
             .with_title(title)

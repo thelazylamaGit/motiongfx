@@ -9,7 +9,7 @@ fn curve_geometry_and_spring_balls_are_independent_of_seek_history() {
     let duration = animation.duration();
     let size = Size::new(CANVAS.0, CANVAS.1);
     let mut painter = motiongfx_2d::Painter::default();
-    let view = motiongfx_2d::View {
+    let view = scenery_render::View {
         viewport: size,
         canvas: size,
         scale_factor: 1.0,

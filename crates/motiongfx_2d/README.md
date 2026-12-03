@@ -323,7 +323,7 @@ it. See [text caching](../../docs/text-caching.md) for costs and rationale.
 bakes its targets. `CompiledScene::sample` uses the existing MotionGfx sampler;
 `Painter` paints sampled state into any `scenery_render::Sink`, such as
 `scenery_render_vello::Recorder`, which records straight into a
-`vello::Scene`. A `View` says how the canvas fits the viewport. Object state is stored once, with geometry transforms
+`vello::Scene`. A `scenery_render::View` says how the canvas fits the viewport. Object state is stored once, with geometry transforms
 calculated when painting. The painter caches visible path ranges, text layout
 and rounded triangles between frames, rebuilding an entry only when its object
 changes; register extra fonts through `painter.fonts_mut()`. There is no

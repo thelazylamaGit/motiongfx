@@ -33,9 +33,9 @@ use criterion::{
     criterion_main,
 };
 use motiongfx_2d::Painter;
-use motiongfx_2d::View;
 use motiongfx_2d::{CompiledScene, Size};
 use scenery_render::DisplayList;
+use scenery_render::View;
 use scenery_render_vello::Recorder;
 use scenery_render_wgpu::{
     Frame, Renderer, TARGET_FORMAT, Target, draws_instanced,

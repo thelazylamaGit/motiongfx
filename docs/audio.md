@@ -36,9 +36,9 @@ scene.compile([chain([
 | --- | --- | --- |
 | `motiongfx` (core) | **cues**: numbered points in a `TrackFragment`, shifted by the combinators like clips. They replaced core's named markers. | no |
 | `scenery_motiongfx` | `event(payload, length)`; markers and events lower to cues; `compiled.events::<E>()` | no (any `Send + Sync + 'static` payload) |
-| `scenery_audio` | Sound resources, `Controller`/`Mixer`, neutral `Score`, offline render and CPAL output | yes, no timeline |
-| `scenery_motiongfx::audio` | Sound animations, compiled-scene `Score`, timeline `Player`, synchronized `AudioOutput` | yes |
-| `vello_winit_motiongfx` | `Window::audio()` (feature `audio`): opens the device and drives it from the clock | through `scenery_motiongfx::audio` |
+| `scenery_audio` | Sound resources, `Controller`/`Mixer`, neutral `Score`, clock-driven `Player`, offline render and CPAL output | yes, no timeline |
+| `scenery_motiongfx::audio` | Sound animations and `score(&compiled)` | yes |
+| `scenery_player` | `Window::audio(score)` (feature `audio`): opens the device and drives a `Player` from the clock | through `scenery_audio` |
 
 ### Core: cues instead of markers
 
@@ -130,14 +130,16 @@ The adapters below are in `scenery_motiongfx::audio`; `note`/`play` return
 
 ### Playback
 
-`Score::new(&compiled)` collects the private payload type's events.
-`score.render(rate)` renders offline. `Player::new(score, rate)` returns the
+`scenery_motiongfx::audio::score(&compiled)` collects the private payload
+type's events into a `scenery_audio::Score`. `score.render(rate)` renders
+offline. `Player::new(score, rate)` returns the
 host-thread `Player` (`advance(from, to)`, `stop_all()`) and the
 audio-thread `Mixer` (`render(&mut [f32])`), usable from any callback.
 An event the player can't start (a full queue, or a sound that can't play
 at the output rate) is skipped rather than blocking; `skipped()` counts them.
-`AudioOutput` (feature `cpal`) wraps both around the default device. The
-cpal glue lives here rather than in the window host so other hosts can use
+`Player::with_controller(score, controller)` drives the controller that
+`AudioOutput::open()` (feature `cpal`) returns for the default device. The
+cpal glue lives in `scenery_audio` rather than in the window host so other hosts can use
 it.
 
 **Real-time rules.** The mixer never allocates, locks or blocks. If the
@@ -199,8 +201,8 @@ done.
 
 ## Host
 
-`Window::new(..).audio().run(animation)`. `run` builds a `Score`. No sound
-events means no device. If the device fails to open, the preview runs
+`Window::new(..).audio(score).run(movie)`. A score with no sound events
+means no device. If the device fails to open, the preview runs
 silently and prints why: a preview without sound beats none, and `run`'s
 error type belongs to the event loop. The app keeps a private
 `AudioSync`; `tick_playback` passes it the clock state just before and just
