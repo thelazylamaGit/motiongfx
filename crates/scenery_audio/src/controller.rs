@@ -2,6 +2,7 @@
 use crate::Sound;
 use crate::engine::{Engine, Voice};
 use crate::score::frames;
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
@@ -75,15 +76,26 @@ impl Controller {
     }
 
     /// The output sample rate used when constructing voices.
+    #[inline]
     #[must_use]
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
 
     /// The number of frames the mixer has rendered, including silence.
+    #[inline]
     #[must_use]
     pub fn frame(&self) -> u64 {
         self.rendered.load(Ordering::Acquire)
+    }
+
+    /// `time` in whole output frames, rounded to the nearest: the same
+    /// conversion [`Score::render`](crate::Score::render) uses, so live
+    /// and offline sound line up.
+    #[inline]
+    #[must_use]
+    pub fn frames(&self, time: Duration) -> u64 {
+        frames(time, self.sample_rate)
     }
 
     /// Plays `sound` at the next available mixer frame, using its default length.
@@ -95,31 +107,30 @@ impl Controller {
     /// cannot construct a voice at this output rate.
     pub fn play(&mut self, sound: &Sound) -> Result<(), PlayError> {
         self.collect_finished();
-        self.schedule_at(
-            sound,
-            self.frame(),
-            frames(sound.duration(), self.sample_rate),
-        )
+        let start = self.frame();
+        let length = self.frames(sound.duration());
+        self.schedule_at(sound, start..start.saturating_add(length))
     }
 
-    /// Schedules a sound at an absolute output frame, held for `length` frames.
-    /// Schedulers should collect finished voices once before submitting a batch.
+    /// Schedules `sound` over the output frames `held`: it starts at
+    /// `held.start` and is released at `held.end`. Schedulers should collect
+    /// finished voices once before submitting a batch.
     ///
     /// # Errors
     ///
     /// Returns an error if the command queue is full, the backend cannot
-    /// construct a voice at this rate, or `start + length` overflows.
+    /// construct a voice at this rate, or `held` ends before it starts.
+    #[inline]
     pub fn schedule_at(
         &mut self,
         sound: &Sound,
-        start: u64,
-        length: u64,
+        held: Range<u64>,
     ) -> Result<(), PlayError> {
-        let release = start
-            .checked_add(length)
-            .ok_or(PlayError::InvalidTime)?;
+        if held.end < held.start {
+            return Err(PlayError::InvalidTime);
+        }
         let voice = sound
-            .voice(self.sample_rate, start, release)
+            .voice(self.sample_rate, held.start, held.end)
             .ok_or(PlayError::UnsupportedSampleRate)?;
         self.commands
             .push(Command::Start(voice))
@@ -127,6 +138,7 @@ impl Controller {
     }
 
     /// Frees finished voices on the host thread and retries a queued stop.
+    #[inline]
     pub fn collect_finished(&mut self) {
         while self.finished.pop().is_ok() {}
         if self.stop_pending {
@@ -174,7 +186,7 @@ pub enum PlayError {
     QueueFull,
     /// The sound's backend cannot run at the output sample rate.
     UnsupportedSampleRate,
-    /// The requested release frame exceeds `u64::MAX`.
+    /// The requested release frame comes before the start frame.
     InvalidTime,
 }
 
@@ -189,7 +201,7 @@ impl std::fmt::Display for PlayError {
                 "sound cannot play at the output sample rate"
             }
             Self::InvalidTime => {
-                "sound release frame is out of range"
+                "sound release frame precedes its start"
             }
         })
     }

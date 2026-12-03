@@ -91,8 +91,8 @@ whole length even when the group ends sooner.
 
 `scenery_audio` depends on neither MotionGfx nor its interpolation crate.
 Its samples return `Sound` through `.sound()`, and instruments through `.note()`.
-`Controller::play(&sound)` triggers them directly; `schedule_at` takes absolute
-output frames. `AudioOutput::open()` returns a stream owner and controller.
+`Controller::play(&sound)` triggers them directly; `schedule_at` takes a range of absolute
+output frames, which `Controller::frames` converts times into. `AudioOutput::open()` returns a stream owner and controller.
 A neutral `Score::new(duration, events)` stores timed sounds without a timeline.
 
 The adapters below are in `scenery_motiongfx::audio`; `note`/`play` return
@@ -134,6 +134,8 @@ The adapters below are in `scenery_motiongfx::audio`; `note`/`play` return
 `score.render(rate)` renders offline. `Player::new(score, rate)` returns the
 host-thread `Player` (`advance(from, to)`, `stop_all()`) and the
 audio-thread `Mixer` (`render(&mut [f32])`), usable from any callback.
+An event the player can't start (a full queue, or a sound that can't play
+at the output rate) is skipped rather than blocking; `skipped()` counts them.
 `AudioOutput` (feature `cpal`) wraps both around the default device. The
 cpal glue lives here rather than in the window host so other hosts can use
 it.

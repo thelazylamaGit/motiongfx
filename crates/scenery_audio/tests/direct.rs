@@ -22,7 +22,7 @@ fn a_simulation_can_trigger_overlapping_samples_without_a_scene() {
 fn scheduled_sounds_start_and_release_at_exact_frames() {
     let sample = Sample::mono(RATE, vec![0.25; 4800]);
     let (mut controller, mut mixer) = Controller::new(RATE);
-    controller.schedule_at(&sample.sound(), 37, 10).unwrap();
+    controller.schedule_at(&sample.sound(), 37..47).unwrap();
     let mut out = [0.0; 128];
     mixer.render(&mut out);
     assert!(out[..74].iter().all(|&s| s == 0.0));
@@ -77,11 +77,12 @@ fn a_stop_retries_after_a_full_queue_without_blocking() {
 }
 
 #[test]
-fn overflowing_release_frames_are_reported_before_submission() {
+fn a_release_before_the_start_is_reported_before_submission() {
     let sample = Sample::mono(RATE, vec![0.1; 64]);
     let (mut controller, mut mixer) = Controller::new(RATE);
+    let backwards = std::ops::Range { start: 10, end: 5 };
     assert_eq!(
-        controller.schedule_at(&sample.sound(), u64::MAX, 1),
+        controller.schedule_at(&sample.sound(), backwards),
         Err(PlayError::InvalidTime),
     );
     let mut out = [0.0; 128];

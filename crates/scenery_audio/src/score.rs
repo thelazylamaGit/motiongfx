@@ -42,7 +42,8 @@ impl SoundEvent {
     /// # Panics
     ///
     /// Panics if start plus length exceeds the maximum duration.
-    #[track_caller]
+    #[inline]
+    #[must_use]
     pub fn end(&self) -> Duration {
         self.start + self.length
     }
@@ -62,7 +63,11 @@ impl Score {
     ) -> Self {
         let mut events =
             events.into_iter().collect::<Box<[SoundEvent]>>();
-        events.sort_by_key(|event| event.start);
+        // Compiled scenes pass events in order; checking first spares
+        // them the stable sort's scratch allocation.
+        if !events.is_sorted_by_key(|event| event.start) {
+            events.sort_by_key(|event| event.start);
+        }
         let mut by_end: Box<[u32]> = (0..events.len())
             .map(|index| {
                 u32::try_from(index).expect("fewer than 2^32 events")
@@ -77,16 +82,20 @@ impl Score {
     }
 
     /// Whether the scene has no sound events.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
 
     /// How long the scene runs.
+    #[must_use]
     pub fn duration(&self) -> Duration {
         self.duration
     }
 
     /// The events that start in `from..to`.
+    #[inline]
+    #[must_use]
     pub fn starting_in(
         &self,
         from: Duration,
@@ -99,6 +108,7 @@ impl Score {
 
     /// The events that end in `after..=until`, exclusive of `after`: what
     /// the playhead reaches moving backwards from `until` to `after`.
+    #[inline]
     pub fn ending_in(
         &self,
         after: Duration,

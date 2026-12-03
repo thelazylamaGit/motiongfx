@@ -50,9 +50,3 @@ fn animation<M: 'static>(
     let length = sound.duration();
     crate::event(sound, length)
 }
-
-pub(crate) fn frames(time: std::time::Duration, rate: u32) -> u64 {
-    let nanos = time.as_nanos() * u128::from(rate);
-    u64::try_from((nanos + 500_000_000) / 1_000_000_000)
-        .expect("a scene shorter than millions of years")
-}

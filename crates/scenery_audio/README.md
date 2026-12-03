@@ -17,8 +17,9 @@ mixer.render(&mut buffer);
 `Controller` constructs voices and submits them through a bounded queue;
 `Mixer::render` writes interleaved stereo on the audio thread. Keep calling
 `collect_finished` on the controller when scheduling batches. `play` does
-that automatically. `schedule_at(&sound, start, length)` uses absolute output
-frames; `frame()` reports the rendered frame count. A full submission queue
+that automatically. `schedule_at(&sound, start..release)` takes absolute output
+frames; `frames(time)` converts a time to them, as offline rendering does,
+and `frame()` reports the rendered frame count. A full submission queue
 returns `PlayError::QueueFull`. `stop_all` fades active voices and retries a
 stop if the queue was full. `set_volume` ramps master gain to avoid clicks.
 

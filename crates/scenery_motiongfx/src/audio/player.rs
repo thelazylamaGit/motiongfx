@@ -1,4 +1,4 @@
-use super::{Mixer, Score, frames};
+use super::{Mixer, Score};
 use scenery_audio::Controller;
 use std::time::Duration;
 
@@ -13,6 +13,8 @@ pub struct Player {
     controller: Controller,
     anchor: Option<Anchor>,
     speed: f64,
+    /// Events that reached the playhead but couldn't be started.
+    skipped: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -42,6 +44,7 @@ impl Player {
             controller,
             anchor: None,
             speed: 1.0,
+            skipped: 0,
         }
     }
 
@@ -52,30 +55,33 @@ impl Player {
     /// Report loop wraps as two advances, to the end then from the loop start.
     pub fn advance(&mut self, from: Duration, to: Duration) {
         self.controller.collect_finished();
-        let rate = self.controller.sample_rate();
         let anchor = *self.anchor.get_or_insert_with(|| Anchor {
-            frame: self.controller.frame() + frames(LATENCY, rate),
+            frame: self.controller.frame()
+                + self.controller.frames(LATENCY),
             elapsed: Duration::ZERO,
         });
         let speed = self.speed;
-        let at = |time: Duration| {
-            anchor.frame
-                + frames(
-                    anchor.elapsed
-                        + time.abs_diff(from).div_f64(speed),
-                    rate,
-                )
-        };
         let controller = &mut self.controller;
+        let skipped = &mut self.skipped;
         let mut start = |event: &scenery_audio::SoundEvent,
                          reached: Duration| {
-            // The bounded queue may fill if the audio thread stalls. As
-            // before, skip rather than blocking the host or audio callback.
-            let _ = controller.schedule_at(
-                &event.sound,
-                at(reached),
-                frames(event.length.div_f64(speed), rate),
+            let start = anchor.frame
+                + controller.frames(
+                    anchor.elapsed
+                        + reached.abs_diff(from).div_f64(speed),
+                );
+            let release = start.saturating_add(
+                controller.frames(event.length.div_f64(speed)),
             );
+            // A full queue (the audio thread stalled) or a sound that
+            // can't play at this rate is skipped rather than blocking
+            // the host or the audio callback, and counted.
+            if controller
+                .schedule_at(&event.sound, start..release)
+                .is_err()
+            {
+                *skipped += 1;
+            }
         };
         if to >= from {
             for event in self.score.0.starting_in(from, to) {
@@ -91,6 +97,14 @@ impl Player {
                 + from.abs_diff(to).div_f64(speed),
             ..anchor
         });
+    }
+
+    /// How many events reached the playhead but couldn't be started,
+    /// because the audio thread fell behind or a sound can't play at the
+    /// output rate. A host can report a growing count.
+    #[must_use]
+    pub fn skipped(&self) -> u64 {
+        self.skipped
     }
 
     /// Changes tempo without changing the pitch of sounds.
