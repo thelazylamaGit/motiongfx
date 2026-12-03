@@ -1,10 +1,13 @@
 # Audio: sound events in animations
 
-Status (2026-11-17): **implemented** (core cues, authoring events,
-`motiongfx_audio`, the host's `Window::audio()`, the `sorting` example).
-Tested headlessly; not yet listened to through a device. API details are
-in the [crate README](../crates/motiongfx_audio/README.md); this note
-records the design and why.
+Status: audio extraction implemented. `scenery_audio` owns independent sound
+resources, direct triggering, voices, mixing, neutral scores and device output.
+`scenery_motiongfx::audio` owns sound animations, compiled-scene scores and
+clock-driven playback. The old host still connects playback to its clock.
+Tested headlessly; not listened to through a device. See the
+[engine README](../crates/scenery_audio/README.md),
+[integration README](../crates/scenery_motiongfx/README.md) and
+[migration measurements](scenery-integration.md).
 
 ## Goal
 
@@ -32,9 +35,10 @@ scene.compile([chain([
 | Layer | Adds | Knows about audio? |
 | --- | --- | --- |
 | `motiongfx` (core) | **cues**: numbered points in a `TrackFragment`, shifted by the combinators like clips. They replaced core's named markers. | no |
-| `motiongfx_authoring` | `event(payload, length)`; markers and events lower to cues; `compiled.events::<E>()` | no (any `Send + Sync + 'static` payload) |
-| `motiongfx_audio` | `Pitch`, `Instrument`, `SoundFont`, `Sample`, `Score`, voices, mixing, offline render, `Player`/`Mixer`, cpal `AudioOutput` | yes |
-| `vello_winit_motiongfx` | `Window::audio()` (feature `audio`): opens the device and drives it from the clock | only through `motiongfx_audio` |
+| `scenery_motiongfx` | `event(payload, length)`; markers and events lower to cues; `compiled.events::<E>()` | no (any `Send + Sync + 'static` payload) |
+| `scenery_audio` | Sound resources, `Controller`/`Mixer`, neutral `Score`, offline render and CPAL output | yes, no timeline |
+| `scenery_motiongfx::audio` | Sound animations, compiled-scene `Score`, timeline `Player`, synchronized `AudioOutput` | yes |
+| `vello_winit_motiongfx` | `Window::audio()` (feature `audio`): opens the device and drives it from the clock | through `scenery_motiongfx::audio` |
 
 ### Core: cues instead of markers
 
@@ -83,10 +87,16 @@ alone: interruption cuts property clips, and events have no property, so
 **sound events are fire-and-forget**. Inside `any(..)` an event plays its
 whole length even when the group ends sooner.
 
-## `motiongfx_audio`
+## Engine and timeline adapters
 
-Depends on `motiongfx_authoring` only, so `note`/`play` return
-`Animation<M>` for any model.
+`scenery_audio` depends on neither MotionGfx nor its interpolation crate.
+Its samples return `Sound` through `.sound()`, and instruments through `.note()`.
+`Controller::play(&sound)` triggers them directly; `schedule_at` takes absolute
+output frames. `AudioOutput::open()` returns a stream owner and controller.
+A neutral `Score::new(duration, events)` stores timed sounds without a timeline.
+
+The adapters below are in `scenery_motiongfx::audio`; `note`/`play` return
+`Animation<M>` for any model. Backend features forward to the engine.
 
 ### API decisions
 
@@ -128,7 +138,9 @@ audio-thread `Mixer` (`render(&mut [f32])`), usable from any callback.
 cpal glue lives here rather than in the window host so other hosts can use
 it.
 
-**Real-time rules.** The mixer never allocates, frees, locks or blocks.
+**Real-time rules.** The mixer never allocates, locks or blocks. If the
+finished queue fills because the host stops collecting, excess finished voices
+are dropped on the audio thread; this existing fallback is preserved.
 Voices are built on the host thread in `advance`. They move *by value*
 through preallocated `rtrb` queues into fixed-capacity vectors, and back to
 the host thread to be dropped there. Boxing them would add an allocation

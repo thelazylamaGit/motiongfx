@@ -83,7 +83,7 @@ impl Window {
     }
 
     /// Play the scene's sound events (notes and samples from
-    /// `motiongfx_audio`) through the default output device. Sound follows
+    /// `scenery_motiongfx::audio`) through the default output device. Sound follows
     /// the clock: forwards, mirrored while playing backwards, and at the
     /// playing speed as a change of tempo; a pause or seek stops it. If
     /// the device can't be opened, the editor runs silently, says why on

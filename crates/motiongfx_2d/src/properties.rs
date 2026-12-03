@@ -15,10 +15,10 @@ macro_rules! fields {
                 #[doc = concat!("Identifies the `", stringify!($name), "` field.")]
                 pub struct Marker;
                 #[doc = concat!("The `", stringify!($name), "` field of one object.")]
-                pub type Target = motiongfx_authoring::Target<$id,$state,$value,Marker>;
-                impl motiongfx_authoring::Field<$state,$value> for Marker {
-                    fn property<I:Copy>(id:I)->motiongfx_authoring::Property<I,$state,$value> {
-                        motiongfx_authoring::Property::$method(id,motiongfx::path!($($path)+))
+                pub type Target = scenery_motiongfx::Target<$id,$state,$value,Marker>;
+                impl scenery_motiongfx::Field<$state,$value> for Marker {
+                    fn property<I:Copy>(id:I)->scenery_motiongfx::Property<I,$state,$value> {
+                        scenery_motiongfx::Property::$method(id,motiongfx::path!($($path)+))
                     }
                 }
             })*
@@ -76,7 +76,7 @@ macro_rules! getter {
         impl crate::Handle<$state> {
             #[doc = concat!("The object's `", stringify!($name), "`, to animate (`.to(..)`) or for other objects to follow.")]
             pub fn $name(self) -> fields::$name::Target {
-                motiongfx_authoring::Target::new(self.id)
+                scenery_motiongfx::Target::new(self.id)
             }
         }
     };

@@ -3,7 +3,7 @@ use motiongfx::prelude::*;
 use motiongfx_2d::{
     Canvas, Circle, Model2d, Point, all, computed, signal, wait,
 };
-use motiongfx_authoring::{Property, Scene, SceneObject, World};
+use scenery_motiongfx::{Property, Scene, SceneObject, World};
 
 #[derive(Default)]
 struct Models {

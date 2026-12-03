@@ -83,7 +83,7 @@ impl<M: crate::Model2d> crate::SceneObject<M> for Camera {
     type Handle = Handle<Camera>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Camera> {
         scene.model_mut().canvas_mut().camera = self;
         camera_handle()
@@ -98,7 +98,7 @@ impl Canvas {
     }
 }
 
-impl<M: crate::Model2d> motiongfx_authoring::WorldObject<CameraId, M>
+impl<M: crate::Model2d> scenery_motiongfx::WorldObject<CameraId, M>
     for Camera
 {
     fn get(world: &crate::World<M>, _: CameraId) -> Option<&Self> {

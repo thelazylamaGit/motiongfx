@@ -160,7 +160,7 @@ don't hold up the next step, so a bar lit again mid-fade lights up from
 there and a bar moved again mid-slide turns towards its new place from
 wherever it is.
 
-Each lit bar also plays a note (`motiongfx_audio`) whose pitch follows its
+Each lit bar also plays a note (`scenery_motiongfx::audio`) whose pitch follows its
 height on a three-octave pentatonic scale, held for `NOTE_TIME`. Steps come
 faster than notes end, so several overlap; each is its own voice. The
 interruption cuts the fade but never the note. The final left-to-right sweep
@@ -323,7 +323,7 @@ separately in `examples/support/lissajous_tests.rs`.
 ## Crate boundaries
 
 Authored examples import their shapes, styles, signals and 2D scene alias from
-`motiongfx_2d`. The shared lifecycle lives in `motiongfx_authoring`.
+`motiongfx_2d`. The shared lifecycle lives in `scenery_motiongfx`.
 `vello_winit_motiongfx::Window` samples that animation, paints it into a
 Vello scene with a `motiongfx_2d::Painter` through
 `scenery_render_vello::Recorder`. Geometry and text caches belong to the painter. Existing low-level examples intentionally keep their

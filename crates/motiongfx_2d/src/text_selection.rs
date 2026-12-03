@@ -2,7 +2,7 @@
 //! colour and opacity can be animated on their own.
 use crate::*;
 use motiongfx::prelude::{ThreadSafe, TrackFragment};
-use motiongfx_authoring::{
+use scenery_motiongfx::{
     AnimationError, AnimationErrorKind, CompileContext, Field,
     Property, ReturnKey, Step, Timing, lower_change, lower_return,
 };
@@ -96,7 +96,7 @@ impl TextSelectionHandle {
     pub fn fill_to<M: Model2d>(
         &self,
         color: impl Into<Color>,
-    ) -> motiongfx_authoring::Animation<M> {
+    ) -> scenery_motiongfx::Animation<M> {
         self.fill().to(color)
     }
     /// Change the selection's colour instantly.
@@ -104,7 +104,7 @@ impl TextSelectionHandle {
     pub fn set_fill<M: Model2d>(
         &self,
         color: impl Into<Color>,
-    ) -> motiongfx_authoring::Animation<M> {
+    ) -> scenery_motiongfx::Animation<M> {
         self.fill().set(color)
     }
 }
@@ -217,13 +217,13 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
     pub fn to_with<M, A>(
         &self,
         target: A,
-    ) -> motiongfx_authoring::Animation<M>
+    ) -> scenery_motiongfx::Animation<M>
     where
         M: Model2d,
         T: Clone + ThreadSafe,
         A: Fn(&T) -> T + Clone + ThreadSafe,
     {
-        motiongfx_authoring::Animation::from_step(SelectionStep {
+        scenery_motiongfx::Animation::from_step(SelectionStep {
             property: self.clone(),
             target,
         })
@@ -233,7 +233,7 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
     pub fn to<M: Model2d>(
         self,
         value: impl Into<T>,
-    ) -> motiongfx_authoring::Animation<M>
+    ) -> scenery_motiongfx::Animation<M>
     where
         T: Clone + ThreadSafe,
     {
@@ -245,7 +245,7 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
     pub fn set<M: Model2d>(
         self,
         value: impl Into<T>,
-    ) -> motiongfx_authoring::Animation<M>
+    ) -> scenery_motiongfx::Animation<M>
     where
         T: Clone + ThreadSafe,
     {
@@ -256,7 +256,7 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
     pub fn offset<M: Model2d, D: Copy + ThreadSafe>(
         self,
         delta: D,
-    ) -> motiongfx_authoring::Animation<M>
+    ) -> scenery_motiongfx::Animation<M>
     where
         T: Clone + ThreadSafe + std::ops::Add<D, Output = T>,
     {
@@ -267,7 +267,7 @@ impl<T, F: Field<TextSelection, T>> SelectionProperty<T, F> {
     pub fn multiply<M: Model2d, D: Copy + ThreadSafe>(
         self,
         factor: D,
-    ) -> motiongfx_authoring::Animation<M>
+    ) -> scenery_motiongfx::Animation<M>
     where
         T: Clone + ThreadSafe + std::ops::Mul<D, Output = T>,
     {

@@ -74,7 +74,7 @@ impl<M: crate::Model2d> SceneObject<M> for Circle {
     type Handle = Handle<Circle>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Self::Handle {
         self.insert(scene)
     }
@@ -83,7 +83,7 @@ impl Circle {
     /// Add the circle and draw it in insertion order.
     pub(crate) fn insert<M: crate::Model2d>(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Circle> {
         let handle = self.insert_tip(scene);
         let graphics = scene.model_mut().canvas_mut();
@@ -93,7 +93,7 @@ impl Circle {
     /// Add the circle without drawing it; its line draws it as a tip.
     pub(crate) fn insert_tip<M: crate::Model2d>(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Circle> {
         let circles = &mut scene.model_mut().canvas_mut().circles;
         circles.push(self);

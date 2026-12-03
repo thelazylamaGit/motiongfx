@@ -105,7 +105,7 @@ pub struct RectangleId(pub(crate) usize);
 crate::capability::stored_in!(Rectangle, RectangleId, rectangles);
 
 fn insert_rectangle<M: Model2d>(
-    scene: &mut motiongfx_authoring::Scene<M>,
+    scene: &mut scenery_motiongfx::Scene<M>,
     rectangle: Rectangle,
 ) -> Handle<Rectangle> {
     let id =
@@ -129,7 +129,7 @@ impl<M: Model2d> SceneObject<M> for Rectangle {
     type Handle = Handle<Rectangle>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Rectangle> {
         insert_rectangle(scene, self)
     }

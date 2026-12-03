@@ -74,7 +74,7 @@ impl Chevron {
     /// Add the chevron and draw it in insertion order.
     pub(crate) fn insert<M: Model2d>(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Self> {
         let handle = self.insert_tip(scene);
         scene
@@ -87,7 +87,7 @@ impl Chevron {
     /// Add the chevron without drawing it; its line draws it as a tip.
     pub(crate) fn insert_tip<M: Model2d>(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Self> {
         let chevrons = &mut scene.model_mut().canvas_mut().chevrons;
         chevrons.push(self);
@@ -111,7 +111,7 @@ impl<M: Model2d> SceneObject<M> for Chevron {
     type Handle = Handle<Self>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Self> {
         self.insert(scene)
     }

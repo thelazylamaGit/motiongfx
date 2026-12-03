@@ -15,7 +15,7 @@ zgui_editor = { workspace = true, optional = true, features = ["audio"] }
 motiongfx_2d = { workspace = true }
 scenery_render_vello = { workspace = true }
 vello_winit_motiongfx = { workspace = true, features = ["audio"] }
-motiongfx_audio = { workspace = true, features = ["fundsp"] }
+scenery_motiongfx = { workspace = true, features = ["fundsp"] }
 motiongfx = { workspace = true, default-features = true }
 peniko_motiongfx = { workspace = true }
 vello = { workspace = true }

@@ -3,7 +3,7 @@
 Objects, styles, geometry, attachments, and 2D camera semantics live here. This
 crate depends on Kurbo/Peniko directly, not Vello, Winit, or a GPU. The
 `Scene` and `CompiledScene` names are convenience aliases for the shared
-`motiongfx_authoring::Scene<Canvas>` / `CompiledScene<Canvas>` lifecycle.
+`scenery_motiongfx::Scene<Canvas>` / `CompiledScene<Canvas>` lifecycle.
 Import `motiongfx_2d::prelude::*` for the common types. `scene.add` returns
 a typed `Handle<T>`, such as `Handle<Circle>`, whose methods are all plain
 methods, so none need a trait import.
@@ -23,7 +23,7 @@ reimplementing the timeline or dependency evaluator. The default model is
 builder used without a scene may need `let shape: Object<Circle> = ...`.
 Components can construct builders without borrowing a scene.
 
-For composite models use `motiongfx_authoring::Scene<MyModels>` and implement
+For composite models use `scenery_motiongfx::Scene<MyModels>` and implement
 `Model2d` to expose a contained `Canvas` store. The same shapes, signals,
 computed descriptions and typed core properties work in that shared scene.
 See [the headless composite model test](tests/composite_model.rs).

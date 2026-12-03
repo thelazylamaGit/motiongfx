@@ -107,7 +107,7 @@ impl Painter {
     /// whatever `sink` already holds.
     pub fn paint<M: Model2d>(
         &mut self,
-        animation: &motiongfx_authoring::CompiledScene<M>,
+        animation: &scenery_motiongfx::CompiledScene<M>,
         view: View,
         sink: &mut impl Sink,
     ) {

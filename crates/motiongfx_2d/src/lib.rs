@@ -1,6 +1,6 @@
 //! 2D objects (rectangles, circles, lines, paths, text, triangles and
 //! chevrons), their styles and the camera, for authoring with
-//! `motiongfx_authoring`. [`Painter`] describes a sampled frame as a
+//! `scenery_motiongfx`. [`Painter`] describes a sampled frame as a
 //! `scenery_render` display list for a renderer to draw.
 //!
 //! Import [`prelude`] for the common types. Objects follow signals and
@@ -20,15 +20,15 @@
 //! ```
 #![warn(missing_docs)]
 pub use kurbo::{Affine, Cap, Join, Point, Rect, Size, Vec2};
-pub use motiongfx_authoring::{
+pub use peniko::Color;
+use peniko_motiongfx as _;
+pub use scenery_motiongfx::{
     AnimationError, AnimationErrorKind, Background, BackgroundId,
     BackgroundProperty, BindingError, BindingSource, CompileError,
     ObjectHandle, SampleTime, SceneObject, Signal, SignalId,
     Simulated, Source, Spring, SpringCurve, SpringError, World, all,
     any, chain, computed, flow, marker, signal, smooth, wait,
 };
-pub use peniko::Color;
-use peniko_motiongfx as _;
 pub use scenery_text::{
     FontStyle, FontWeight, SelectionError, TextRange,
 };
@@ -47,16 +47,16 @@ pub use scenery_text::{
 /// ]);
 /// animation.sample(ms(250));
 /// ```
-pub type Scene = motiongfx_authoring::Scene<Canvas>;
+pub type Scene = scenery_motiongfx::Scene<Canvas>;
 /// One animation in a 2D scene: a change, group or wait. Pass a list of
 /// them to `scene.compile(..)`, or combine them with `chain`/`all`/`any`/`flow`.
-pub type Animation = motiongfx_authoring::Animation<Canvas>;
+pub type Animation = scenery_motiongfx::Animation<Canvas>;
 /// The result of `scene.compile(..)`: the scene with its baked timeline,
 /// ready to sample at any time.
-pub type CompiledScene = motiongfx_authoring::CompiledScene<Canvas>;
+pub type CompiledScene = scenery_motiongfx::CompiledScene<Canvas>;
 /// A value calculated from signals or other values in a 2D scene.
 pub type Computed<T, M = Canvas> =
-    motiongfx_authoring::Computed<World<M>, T>;
+    scenery_motiongfx::Computed<World<M>, T>;
 
 /// A model that contains 2D objects. [`Canvas`] is one; a model that
 /// combines 2D with other kinds of objects implements this to expose its

@@ -90,7 +90,7 @@ impl Window {
     }
 
     /// Play the scene's sound events (notes and samples from
-    /// `motiongfx_audio`) through the default output device. Sound plays
+    /// `scenery_motiongfx::audio`) through the default output device. Sound plays
     /// while time moves forwards and stops on a pause, seek or reverse;
     /// resuming starts with the events after the new time. If the device
     /// can't be opened, the preview runs silently and says why on stderr.

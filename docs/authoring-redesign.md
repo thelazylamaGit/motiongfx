@@ -57,7 +57,7 @@ let animation = scene.compile([
 ## 1. `Animation`
 
 ```rust
-// motiongfx_authoring (implemented; markers come in step 4)
+// scenery_motiongfx (implemented; markers come in step 4)
 pub struct Animation<M>(Node<M>);       // 48 bytes
 
 enum Node<M> {
@@ -384,7 +384,7 @@ deferred.
 1. **Baseline benchmark** (see Measurements) and save a Criterion baseline. *(done)*
 2. **`Animation` + `compile` alongside the current API** *(done)*: `Animation`, combinators,
    `Timing`, `Step` for property/signal/selection, spring overshoot audit,
-   error collection with locations. Unit tests in `motiongfx_authoring` for
+   error collection with locations. Unit tests in `scenery_motiongfx` for
    the timing rules, `.delay`, instant changes and both error cases.
 3. **Migrate the examples** *(done)* one at a time (no per-example parity tests; core
    is unchanged and the lowering rules are unit-tested). Existing example
@@ -583,7 +583,7 @@ Review notes to resolve during phase 2:
   objects from it). Core's `Timeline`, `Sequence` and `Action`, and
   the host's `Playback*` types, already name other things, so those names
   were not reused.
-- `motiongfx_authoring::Scene` and `motiongfx_scene::Scene` share a name; if
+- `scenery_motiongfx::Scene` and `motiongfx_scene::Scene` share a name; if
   one is renamed, rename the document type (for example `SceneDocument`).
 
 ## Considered and rejected

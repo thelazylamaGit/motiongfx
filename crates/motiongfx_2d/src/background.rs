@@ -13,7 +13,7 @@ impl Default for BackgroundColor {
     }
 }
 
-impl motiongfx_authoring::Background for Canvas {
+impl scenery_motiongfx::Background for Canvas {
     type Color = Color;
     fn background(&self) -> &Color {
         &self.background.0

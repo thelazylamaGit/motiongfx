@@ -71,7 +71,7 @@ impl Triangle {
     /// Add the triangle and draw it in insertion order.
     pub(crate) fn insert<M: Model2d>(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Self> {
         let handle = self.insert_tip(scene);
         scene
@@ -84,7 +84,7 @@ impl Triangle {
     /// Add the triangle without drawing it; its line draws it as a tip.
     pub(crate) fn insert_tip<M: Model2d>(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Self> {
         let triangles = &mut scene.model_mut().canvas_mut().triangles;
         triangles.push(self);
@@ -108,7 +108,7 @@ impl<M: Model2d> SceneObject<M> for Triangle {
     type Handle = Handle<Self>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Self> {
         self.insert(scene)
     }

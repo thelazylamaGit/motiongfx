@@ -1,7 +1,7 @@
 //! Scenery stays independent of MotionGfx, so the family can move to its
 //! own repository without untangling anything: no `scenery_*` crate depends
 //! on a `motiongfx` crate, except the integration crates
-//! (`scenery_motiongfx*`), and `motiongfx_interp` (easing and springs, no
+//! (`scenery_motiongfx`), and `motiongfx_interp` (easing and springs, no
 //! timeline) is allowed. See `docs/scenery-plan.md`, "Guard rule".
 
 use std::fs;
@@ -46,8 +46,8 @@ fn no_scenery_crate_depends_on_motiongfx() {
         let path = entry.expect("a readable folder entry").path();
         let name =
             path.file_name().unwrap_or_default().to_string_lossy();
-        if !name.starts_with("scenery")
-            || name.starts_with("scenery_motiongfx")
+        if !name.starts_with("scenery_")
+            || name == "scenery_motiongfx"
         {
             continue;
         }
@@ -68,7 +68,7 @@ fn no_scenery_crate_depends_on_motiongfx() {
         );
         checked += 1;
     }
-    assert!(checked >= 4, "found only {checked} scenery crates");
+    assert!(checked >= 7, "found only {checked} scenery crates");
 }
 
 #[test]

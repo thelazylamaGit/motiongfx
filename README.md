@@ -60,8 +60,10 @@ let track = [
 - [Website](https://motiongfx.voxell.dev): guides and live demos.
 - [`motiongfx`](crates/motiongfx): the core crate, with a full
   walkthrough.
-- [`motiongfx_authoring`](crates/motiongfx_authoring): shared typed scene,
-  sequence, signal and computed authoring.
+- [`scenery_motiongfx`](crates/scenery_motiongfx): shared typed scene,
+  sequence, signal and computed authoring, with optional timeline audio.
+- [`scenery_audio`](crates/scenery_audio): independent sounds, direct triggering,
+  voices, mixer and device output.
 - [`motiongfx_2d`](crates/motiongfx_2d): portable 2D objects, styles and geometry.
 - [`scenery_render`](crates/scenery_render): what a frame draws, with the
   `scenery_render_*` backend crates (Vello, `vello_cpu`, wgpu) that draw it.

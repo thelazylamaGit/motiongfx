@@ -9,7 +9,7 @@ primitive, not a frame-stepped simulation or live UI spring controller.
   position/velocity sampling and finite arrival/settling times. Supports `no_std`.
 - `motiongfx`: native spring actions, existing typed target baking/interpolation,
   sampling, continuation and overlap rejection. No graphics/authoring dependency.
-- `motiongfx_authoring`: `.to(...).spring(...)` changes for properties and standalone signals.
+- `scenery_motiongfx`: `.to(...).spring(...)` changes for properties and standalone signals.
 - `peniko_motiongfx`: opt-in continuous point/vector/size interpolation.
 - 2D/Vello/host: normal sampled properties, geometry and rendering. No spring engine.
 

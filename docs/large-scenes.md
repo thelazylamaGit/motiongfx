@@ -166,7 +166,7 @@ bars.hide() / bars.show()            // visibility; later also its lifetime
 - Ordinary objects stay as they are. Whether single shapes also move into
   this storage is decided after measuring.
 
-### Templates and streams (`motiongfx_authoring`)
+### Templates and streams (`scenery_motiongfx`)
 
 **Shelved (2026-12-02).** Kept for reference; not planned.
 
@@ -340,7 +340,7 @@ Everything compiled is plain data, or a reference to a named function:
 | --- | --- | --- |
 | `motiongfx` | C1 clip time index; C2 actions as data | 1, 5 |
 | `motiongfx_2d` | `Batch<T>` storage, `Instance<T>`, `to_each`, `generate` | 2, 6 |
-| `motiongfx_authoring` | templates, `Param`, `Stream`, sampling streams with snapshots, `each`/`stagger`/`limit`, stream events | 2, 4 |
+| `scenery_motiongfx` | templates, `Param`, `Stream`, sampling streams with snapshots, `each`/`stagger`/`limit`, stream events | 2, 4 |
 | `motiongfx_audio` | `Param<u8>` pitch in note templates; nothing else, since events arrive as today | 4 |
 | `wgpu_motiongfx` (new) | instanced simple shapes, persistent buffers, uploads of changed ranges | 3 |
 | `vello_motiongfx` | draw Batches (phase 2); compose with the instanced pass; cache static encodings | 2, 3 |

@@ -51,7 +51,7 @@ impl Path {
         let mut object = Self::from_bez_path(BezPath::new());
         object.on_insert(
             path!(Path.geometry).field.untyped(),
-            move |scene: &mut motiongfx_authoring::Scene<M>,
+            move |scene: &mut scenery_motiongfx::Scene<M>,
                   handle: Handle<Path>| {
                 let geometry = crate::computed(
                     inputs.clone(),
@@ -155,7 +155,7 @@ impl<M: crate::Model2d> SceneObject<M> for Path {
     type Handle = Handle<Path>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Self::Handle {
         let id = PathId(scene.model_mut().canvas_mut().paths.len());
         scene.model_mut().canvas_mut().paths.push(self);

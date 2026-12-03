@@ -159,7 +159,7 @@ when the earlier return was dropped and never baked.
 - Scenes with returns: a few small vectors at compile, one typed value per
   return kept while baking, and no closure per return.
 
-## Authoring (`motiongfx_authoring`)
+## Authoring (`scenery_motiongfx`)
 
 - `Node::Back(Box<Animation<M>>, Timing)`. Boxed like `Interrupt`, so
   `Animation` stays within its 48-byte size test. `motion()` returns its

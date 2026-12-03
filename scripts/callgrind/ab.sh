@@ -58,6 +58,10 @@ prepare() {
         done
     fi
     cp -r "$repo/$harness" "$dir/bench"
+    # A crate move can change imports without changing the measured workload.
+    if [ -f "$dir/bench/Cargo.$side.toml" ]; then
+        cp "$dir/bench/Cargo.$side.toml" "$dir/bench/Cargo.toml"
+    fi
     python3 - "$dir/Cargo.toml" <<'EOF'
 import re, sys
 path = sys.argv[1]

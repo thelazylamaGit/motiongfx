@@ -134,7 +134,7 @@ The `Overlap` message now suggests `.interrupt()` for the later animation.
   copy, so the interrupter starts there. `value_at` is shared by sampling and
   baking, so they cannot disagree.
 
-### Authoring (`motiongfx_authoring`)
+### Authoring (`scenery_motiongfx`)
 
 `Animation::interrupt` wraps the animation in a boxed `Node::Interrupt`, which
 lowers its inner animation and calls `.interrupting()` on the fragment. The
@@ -245,6 +245,6 @@ interruptions; an instant interrupter; a cut spring; same-instant and
 aliasing clips are not cut; an interrupter overlapping nothing; reserved
 duration unchanged.
 
-Authoring, `crates/motiongfx_authoring/tests/animation.rs`: a single change
+Authoring, `crates/scenery_motiongfx/tests/animation.rs`: a single change
 and a whole group take over (forward and backward); same-instant
 interrupters still report `Overlap`.

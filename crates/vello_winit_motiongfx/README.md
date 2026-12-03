@@ -22,7 +22,7 @@ Space toggles playback, the bottom bar supports click/drag seeking, arrows
 step by 250ms, and Home/End seek to the endpoints. Seeking pauses playback.
 
 With the `audio` feature, `Window::new(..).audio().run(animation)` plays the
-scene's sound events (notes and samples from `motiongfx_audio`) through the
+scene's sound events (notes and samples from `scenery_motiongfx::audio`) through the
 default output device. Sound follows the clock: it plays while time moves,
 continues across loop wraps and ping-pong turns, and stops on a pause, seek
 or focus loss; resuming starts only events after the new time. Moving
@@ -31,7 +31,7 @@ reaches its end, so notes come in reverse order but each sounds forwards.
 At the natural end of a single play, the last notes ring out. If no device
 can be opened, the preview runs silently and prints why to stderr. The
 sound itself (scheduling, voices, the device stream) lives in
-`motiongfx_audio`; this crate only connects it to the clock. Other hosts
+`scenery_motiongfx::audio`; this crate only connects it to the clock. Other hosts
 driving the same `Playback` clock (such as `zgui_editor`) use the public
 `audio::AudioSync` for the same behaviour.
 

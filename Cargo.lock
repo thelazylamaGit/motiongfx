@@ -2341,34 +2341,14 @@ dependencies = [
  "criterion",
  "kurbo",
  "motiongfx",
- "motiongfx_authoring",
  "peniko",
  "peniko_motiongfx",
  "scenery_2d",
+ "scenery_motiongfx",
  "scenery_render",
  "scenery_render_vello",
  "scenery_text",
  "vello",
-]
-
-[[package]]
-name = "motiongfx_audio"
-version = "0.5.0"
-dependencies = [
- "cpal",
- "fundsp",
- "motiongfx",
- "motiongfx_authoring",
- "rtrb",
- "rustysynth",
- "symphonia",
-]
-
-[[package]]
-name = "motiongfx_authoring"
-version = "0.5.0"
-dependencies = [
- "motiongfx",
 ]
 
 [[package]]
@@ -3732,6 +3712,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenery_audio"
+version = "0.5.0"
+dependencies = [
+ "cpal",
+ "fundsp",
+ "rtrb",
+ "rustysynth",
+ "symphonia",
+]
+
+[[package]]
+name = "scenery_motiongfx"
+version = "0.5.0"
+dependencies = [
+ "motiongfx",
+ "peniko",
+ "scenery_2d",
+ "scenery_audio",
+]
+
+[[package]]
 name = "scenery_render"
 version = "0.5.0"
 dependencies = [
@@ -5000,10 +5001,10 @@ dependencies = [
  "criterion",
  "motiongfx",
  "motiongfx_2d",
- "motiongfx_audio",
  "peniko_motiongfx",
  "png",
  "pollster",
+ "scenery_motiongfx",
  "scenery_render",
  "scenery_render_vello",
  "scenery_render_vello_cpu",
@@ -5019,8 +5020,8 @@ name = "vello_winit_motiongfx"
 version = "0.5.0"
 dependencies = [
  "motiongfx_2d",
- "motiongfx_audio",
  "pollster",
+ "scenery_motiongfx",
  "scenery_render",
  "scenery_render_vello",
  "scenery_render_wgpu",

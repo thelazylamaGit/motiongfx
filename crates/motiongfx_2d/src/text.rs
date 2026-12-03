@@ -130,7 +130,7 @@ impl<M: crate::Model2d> SceneObject<M> for Text {
     type Handle = Handle<Text>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Self::Handle {
         insert_text(scene, self)
     }
@@ -139,7 +139,7 @@ impl<M: crate::Model2d> SceneObject<M> for Text {
 crate::capability::stored_in!(Text, TextId, texts);
 
 pub(crate) fn insert_text<M: Model2d>(
-    scene: &mut motiongfx_authoring::Scene<M>,
+    scene: &mut scenery_motiongfx::Scene<M>,
     text: Text,
 ) -> Handle<Text> {
     let id = TextId(scene.model_mut().canvas_mut().texts.len());
@@ -176,7 +176,7 @@ impl Handle<Text> {
     pub fn set_content<M: crate::Model2d>(
         self,
         content: impl Into<Arc<str>>,
-    ) -> motiongfx_authoring::Animation<M> {
+    ) -> scenery_motiongfx::Animation<M> {
         self.content().set(content)
     }
 }

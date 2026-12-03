@@ -23,7 +23,7 @@ pub(super) struct Renderer {
 impl Renderer {
     pub(super) fn render<M: Model2d>(
         &mut self,
-        animation: &motiongfx_authoring::CompiledScene<M>,
+        animation: &scenery_motiongfx::CompiledScene<M>,
         scene: &mut vello::Scene,
         viewport: Size,
         canvas: Size,

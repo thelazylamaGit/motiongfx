@@ -232,7 +232,7 @@ for `scenery_3d`, when it moves to `scenery_world`.
 | --- | --- |
 | `motiongfx_2d`: object structs, geometry, styles, camera, `Canvas`, `Painter`, caches | `scenery_2d` (world rebuilt as above) |
 | `motiongfx_2d`: `Object<T, M>` builders, `Handle<T>`, field macros, capabilities, `Input`, `Model2d` | `scenery_motiongfx` |
-| `motiongfx_authoring`: `Scene`, `Animation` and combinators, signals, `computed`, bindings, springs, simulations | `scenery_motiongfx` (folded in: one model, so `World<M>` and `WorldObject` become direct access to Scenery's world) |
+| `scenery_motiongfx`: `Scene`, `Animation` and combinators, signals, `computed`, bindings, springs, simulations | `scenery_motiongfx` (folded in: one model, so `World<M>` and `WorldObject` become direct access to Scenery's world) |
 | `motiongfx_audio`: engine, voices, decoding, output, player | `scenery_audio`, with no MotionGfx dependency |
 | `motiongfx_audio`: instruments and samples as `Animation`s, scores | `scenery_motiongfx` (`audio` feature) |
 | `motiongfx_text` | `scenery_text` |
@@ -473,7 +473,7 @@ Reproduce from PowerShell (the extra Vello recorder is needed to resolve
 `motiongfx_2d`'s dev-dependency manifest):
 
 ```powershell
-wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh text - scripts/callgrind/scenery_2d_vs_motiongfx_2d motiongfx motiongfx_interp motiongfx_authoring motiongfx_2d peniko_motiongfx scenery_text scenery_render scenery_render_vello scenery_2d'
+wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh text - scripts/callgrind/scenery_2d_vs_motiongfx_2d motiongfx motiongfx_interp scenery_motiongfx motiongfx_2d peniko_motiongfx scenery_text scenery_render scenery_render_vello scenery_2d'
 wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh text-shape-regression 9f87289 scripts/callgrind/scenery_2d scenery_2d scenery_render scenery_text'
 ```
 
@@ -574,3 +574,26 @@ them through `Sink::path`. This is a design note, not an implemented API.
 - M1–M7 measured and recorded here, each open question above decided.
 - Painting matches today's frames exactly (the 708 fingerprints) once
   phase 9 moves the examples over.
+
+## Integration readiness after the audio extraction
+
+The authoring foundations now live in `scenery_motiongfx`. Its private Circle
+prototype proves inline inputs over this independent world using existing
+`Input` and `ObjectDefinition`; no `IntoField` / `Build<K, X>` extension machinery
+is needed in Scenery. Public builders and handles have not yet been ported.
+
+Phase 8's remaining integration questions:
+
+- M7 (the measured cephal pass) is open. Layout is not needed to port current
+  examples and remains separate from timeline sampling.
+- Kind fields use ordinary projections borrowed through `World::get_mut`,
+  preserving change bits. Typed projection sources for node-column transforms
+  and opacity still need implementation in the integration.
+- Cross-kind morphing is open. The port needs a shared path representation
+  where examples require it; no alternate timeline or old-bit emulation.
+- The Painter gathers primitives into existing render sinks. Further instance
+  gathering/storage measurements remain open; do not claim phase 8's full
+  done-criteria are satisfied by the inline-input prototype.
+
+The next graphics milestone must preserve bit-identical parity for matching
+scenes and capture old-example display lists before removing `motiongfx_2d`.

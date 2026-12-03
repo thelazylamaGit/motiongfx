@@ -1,13 +1,16 @@
 # Audio split audit (step 1, 2026-12-04)
 
-Audit only: no audio crate has been moved or renamed. The engine separates
+Historical audit, recorded before the extraction. The engine separates
 cleanly from MotionGfx, but renaming the whole crate would leave timeline
 APIs in Scenery and would not give simulations a way to trigger sounds.
 No repository was created and nothing was pushed.
 
+The extraction is now implemented: see [migration status and measurements](scenery-integration.md).
+The dependency inventory below describes the original `motiongfx_audio` sources.
+
 ## Every MotionGfx dependency
 
-The manifest has one production dependency, `motiongfx_authoring`, and one
+The original manifest had one production dependency, `motiongfx_authoring`, and one
 dev-dependency, `motiongfx`. There is no `motiongfx_interp` dependency.
 
 | Source | Use | Destination |

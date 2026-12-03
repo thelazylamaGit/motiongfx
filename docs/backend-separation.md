@@ -8,7 +8,7 @@ current APIs, rationale and future options.
 | Responsibility | Owner |
 | --- | --- |
 | Actions, timelines, interpolation, baking, sampling | Existing `motiongfx` |
-| Shared Scene/CompiledScene lifecycle, registration/property preparation, signals/computations, native binding/update execution | `motiongfx_authoring` |
+| Shared Scene/CompiledScene lifecycle, registration/property preparation, signals/computations, native binding/update execution | `scenery_motiongfx` |
 | 2D state/storage, shape builders/handles, geometry, styles, attachments, 2D camera semantics | `motiongfx_2d` |
 | Font shaping/layout, glyph/source mappings and bounds | `scenery_text` |
 | Display list and Vello command recording | `scenery_render` |
@@ -41,7 +41,7 @@ concrete `Source<Canvas>` world. The standalone
 `BindingPlan<W>` API remains available for integrations using their own worlds.
 
 The 2D `Scene` / `CompiledScene` convenience aliases use `Canvas`. A composite
-model implements `Model2d` and uses `motiongfx_authoring::Scene<MyModels>`.
+model implements `Model2d` and uses `scenery_motiongfx::Scene<MyModels>`.
 Its 2D objects can share signals, computed relationships and scheduled changes
 with other models. Source types usually infer the model from `scene.add`;
 a completely detached descriptor may need an explicit `Object<Circle>` type.
@@ -141,3 +141,12 @@ or errors rather than silently discarding unsupported effects. A rendered 2D
 texture does not automatically gain per-object depth or lighting. Bevy and a
 browser/Wasm host need real adapters and testing; these are not implied by the
 crate split alone.
+
+## Audio extraction
+
+`scenery_audio` now owns resources, direct sound triggering, neutral timed scores,
+voices, mixing and CPAL device output. `scenery_motiongfx::audio` converts sounds
+to authoring events and drives them from compiled-scene playback. The old host
+uses that adapter. Graphics remain on `motiongfx_2d` during the next port;
+`scenery_winit` and editor migration are pending. See
+[migration status and measurements](scenery-integration.md).

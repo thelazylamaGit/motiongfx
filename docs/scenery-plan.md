@@ -1,7 +1,9 @@
 # Scenery and MotionGfx: plan
 
-Status: proposed 2026-12-01, not yet approved. Nothing here is implemented.
-Phases are done in order, and each needs explicit approval before it starts.
+Status: implementation in progress. Text, rendering and phase 8 storage exist;
+phase 9 authoring foundations and the audio split are implemented. Graphics
+integration, host migration and example migration remain open. Work proceeds
+within the approved migration scope; repository creation needs approval.
 "Future" sections record directions to keep possible; they are not
 instructions to build them.
 
@@ -42,7 +44,7 @@ instructions to build them.
 | World storage | Built for motion graphics and timelines: a node table (hierarchy, transform, opacity, draw order) as columns, one dense table of structs per kind, typed generational IDs, change bits per row. Designed and measured in [scenery-2d.md](scenery-2d.md). Simulations that step forward work but don't drive the design; games and open-ended simulations are better served by an ECS (Bevy, or a separate crate). |
 | Parallelism | Data parallelism inside fixed pipeline stages, behind a feature. No system scheduler. |
 | Adding and removing objects | Supported in the world and on the timeline (lifetimes that respawn on seek). |
-| `.fill(signal)` with Scenery's builders | A typed `IntoField` trait in Scenery's builders. Fallback: `scene.bind(..)` after `add`. No macro-generated wrappers. |
+| Inline reactive fields | Integration-owned builders use existing typed `Input` / `ObjectDefinition` preparation. Scenery objects stay plain data. Import the appropriate prelude to retain `Circle::new(radius.map(..)).fill(RED)`. No shared `IntoField` extension machinery. |
 | Macros | None that hide design. Kinds, fields and capabilities are ordinary traits and types. A `macro_rules!` may later remove purely mechanical repetition, written after the hand-written version exists. |
 | Canvas and UI | Separate worlds, pipelines and reactivity, each optimised for its workload. They share only policy-free libraries (text, rendering, windowing and input, audio, easing and springs). See "Canvas and UI". |
 | UI authoring | A builder API first. Later a Svelte-like component DSL (markup, Rust in place of `<script>`, scoped styles) that compiles to the builder API. |
@@ -54,8 +56,8 @@ instructions to build them.
 | Serialisation | Scenery saves worlds. `motiongfx_scene` saves animations that refer to named fields, resolved by the integration. |
 | 2D and 3D | Separate worlds (`scenery_2d`, future `scenery_3d`) sharing generic machinery, extracted into `scenery_world` only when 3D starts; one authoring API over both; the renderer composes layers. See "2D and 3D". |
 | Why split at all | Ownership and reuse: the renderer and world are meant for experiments beyond timelines (sims, effects, UI). The split is done with the storage rewrite, built once in its final form, not as a 1:1 move first. |
-| `motiongfx_authoring` | Folds into `scenery_motiongfx`. Scenery is its only model, so `World<M>` and `WorldObject` become direct access to Scenery's world. Core (`motiongfx`, `motiongfx_interp`) stays world-agnostic; Bevy uses only that. |
-| Audio | `scenery_audio` is the engine, voices, decoding, output and player, with no MotionGfx dependency (a simulation can trigger sounds directly). Instruments and samples as `Animation`s, and scores built from a compiled scene, go to `scenery_motiongfx`. |
+| `motiongfx_authoring` | Moved into `scenery_motiongfx`; generic authoring remains intact while direct Scenery graphics builders are migrated. Core stays world-agnostic. |
+| Audio | `scenery_audio` is the engine, voices, decoding, mixer and output, with no MotionGfx dependency (a simulation can trigger sounds directly). Instruments and samples as `Animation`s, and scores built from a compiled scene, go to `scenery_motiongfx`. |
 
 ## Target architecture
 
@@ -104,7 +106,7 @@ Integration
 Unchanged and outside this work: bevy_motiongfx (excluded from the workspace)
 ```
 
-Removed: `motiongfx_2d`, `motiongfx_authoring`, `motiongfx_text`,
+Removed at completion: `motiongfx_2d`, `motiongfx_authoring`, `motiongfx_text`,
 `motiongfx_audio`, `peniko_motiongfx`, `vello_motiongfx`,
 `vello_winit_motiongfx`. Their contents move as listed.
 
@@ -113,6 +115,10 @@ Guard rule: no `scenery_*` crate except the integration depends on a
 has no timeline and could later be renamed to reflect that). A Scenery-only example
 proves this with every change, and `scenery_render`'s `independence` test
 checks the manifests.
+
+No standalone Scenery crate currently uses the permitted `motiongfx_interp`
+exception; audio does not need it either. The exception remains available for
+easing/springs without a timeline dependency.
 
 Repository: Scenery moves to its own repository when it stands alone:
 `scenery_2d` exists with `motiongfx_2d`'s world, MotionGfx keeps only the
@@ -133,7 +139,7 @@ gather and outside users to serve.
 | `motiongfx_text`: shaping, layout, glyph mapping, bounds | `scenery_text` |
 | `motiongfx_text`: `Interpolation` impls (`FontWeight`, …) | `scenery_motiongfx` (local marker type) |
 | `peniko_motiongfx` | `scenery_motiongfx` |
-| `motiongfx_authoring` | `scenery_motiongfx` |
+| `motiongfx_authoring` | `scenery_motiongfx` (implemented) |
 | `motiongfx_audio`: synthesis, samples, voices, output | `scenery_audio` |
 | `motiongfx_audio`: `instrument.note(..)` as an `Animation` | `scenery_motiongfx` (`audio` feature) |
 | `vello_motiongfx`: drawing, caches | `scenery_render` (drawing API) and `scenery_2d` (walking the canvas world into it) |
@@ -354,65 +360,45 @@ at 10k+ objects; at 64 bars threads cost more than they save.
 
 ## Integration (`scenery_motiongfx`)
 
-Before the audio move, see the [step 1 audio audit](scenery-audio-audit.md).
-The engine and backends are independent, but direct triggering, score
-extraction, timeline scheduling and CPAL ownership need explicit seams.
-The audit is complete; no audio crate has moved yet.
+Authoring and audio foundations are implemented; see the
+[migration record and instruction counts](scenery-integration.md) and the
+[original audio audit](scenery-audio-audit.md). `scenery_audio` has no MotionGfx
+dependency, including `motiongfx_interp`. Its controller triggers sounds
+directly. `scenery_motiongfx::audio` owns sound animations, compiled-scene
+collection and timeline playback. Window clock/audio synchronization remains
+in the old host until phase 11.
 
 ### Sources for core
 
-Core's `SubjectSource<I, S>` lends a source by ID. With column storage each
-animatable column becomes a source type, so fields that share a value type
-become newtypes (`Fill(Color)`, `Stroke(Color)`). A dense sampling plan,
-resolved when compiling and sorted by column, writes one column at a time.
+Kind data is lent through `World::get_mut`, which sets change bits. Node
+transforms and opacity live in their columns and need typed projection sources
+in the integration. This mapping remains part of the graphics migration;
+there is no extra evaluator or shadow copy of the world.
 
 ### Builders and `.fill(signal)`
 
-Rust only lets `scenery_2d` add methods to its own `Rectangle` builder, so the
-integration can't add an inherent `.fill(signal)`. Scenery's builders
-instead take any value that can provide a field, through a trait other
-crates can implement for their own types:
+Integration-owned builders prepare existing `Input` values through
+`ObjectDefinition` and insert plain data into Scenery's world. Rust's orphan
+rules prevent adding inherent methods to Scenery's types, but permit local
+builders with the same short names, imported through a prelude:
 
 ```rust
-// scenery: no reactivity, only "a value for this field, maybe provided later"
-pub trait Extension: 'static { type Pending: Default; }
-impl Extension for () { type Pending = (); }
-
-/// A value for a field of type `T`, in a builder extended by `X`.
-pub trait IntoField<X: Extension, T> {
-    fn into_field(self, field: FieldKey, value: &mut T, pending: &mut X::Pending);
-}
-impl<X: Extension, T> IntoField<X, T> for T { /* store the constant */ }
-
-impl<X: Extension> Build<Rectangle, X> {
-    pub fn fill(mut self, fill: impl IntoField<X, Color>) -> Self { .. }
-}
-
-// scenery_motiongfx
-pub struct Motion;  // Pending = the binding requests to register on `add`
-impl<T: Clone + Send + Sync + 'static> IntoField<Motion, T> for &Signal<T> { .. }
-impl<T: Clone + Send + Sync + 'static> IntoField<Motion, T> for &Computed<T> { .. }
+let radius = signal(3.0);
+scene.add(Circle::new(radius.map(|r| r * SCALE)).fill(RED));
 ```
 
-- `X` comes before `T` on purpose: the orphan rule lets a downstream crate
-  implement a foreign trait only if a local type (`Motion`) appears before
-  any uncovered type parameter (`T`).
-- `Rectangle::new(..).fill(&glow_color)` infers `X = Motion`. `scene.add`
-  accepts `Build<K, Motion>` and turns the requests into bindings;
-  `world.add` accepts `Build<K, ()>`, so code without a timeline carries no
-  reactive state.
-- A builder that is never passed to `add` (stored detached) may need its type
-  written out, the same limitation as today's detached `Object<Circle>`.
-- To confirm in the prototype: coherence accepts the blanket impl next to
-  the integration's impls, inference with constants and signals mixed, and
-  readable errors (`#[diagnostic::on_unimplemented]` on `IntoField`).
+Named reusable computed descriptions are borrowed; inline descriptions can
+move. A private compile-checked Circle prototype covers constants, inline
+computations, borrowed reusable computations and backward sampling. Public
+graphics builders remain in `motiongfx_2d` until their complete port.
+Scenery's own `Circle::new(3.0)` and `world.add(..)` accept plain values.
+There are no `IntoField`, `Extension` or `Build<K, X>` hooks in Scenery.
+`scene.bind(handle.field(), &signal)` remains the explicit alternative.
 
-If the hook fails those checks, the fallback is `scene.bind(handle.field(),
-input)` after `add`, not generated wrapper builders.
-
-Everything else stays in the integration's hands: handles, `.fill().to(..)`,
-`.back()`, `.interrupt()`, signals, `computed!`, `compiled.get(handle)`, and
-interpolation through local marker types.
+Builder preparation happens during insertion, using existing bindings; no
+new per-frame wrapper or dispatch is introduced. Current instruction counts
+cover authoring foundations on the old Canvas backend. The Scenery graphics
+port must independently pass parity and instruction counts.
 
 ### `scene.add`
 
@@ -740,7 +726,7 @@ it uses, and where:
 - **Zero-sized marker types**: `Motion` for the builder extension;
   `Interpolation` markers, which let a crate implement a foreign trait for a
   foreign type (the orphan rule needs one local type in the impl).
-- **Blanket impls**: constants are `IntoField` for their own type.
+- **Inline inputs**: integration-owned builders use existing `Input` conversions.
 - **Typestate, where a wrong call would be a bug**: `Scene` →
   `CompiledScene` (exists); `BindingPlan` → a prepared plan returned by
   `prepare`, replacing today's runtime `prepared: bool` flag; the window
@@ -787,14 +773,14 @@ independent of it and can come in any order.
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
 | 1 | `.back()` in core: returns resolved while baking ([back.md](back.md)) | `motiongfx` | Core tests in back.md; Bevy crates unchanged and passing; core A/B measured |
-| 2 | `.back()` and `.wait()` in authoring | `motiongfx_authoring`, `motiongfx_2d` | Authoring tests in back.md; `interruption.md` updated |
+| 2 | `.back()` and `.wait()` in authoring | `scenery_motiongfx`, `motiongfx_2d` | Authoring tests in back.md; `interruption.md` updated |
 | 3 | Sorting flash on `.back()` | example | `glow` and `Bar` removed; sorting bench A/B |
-| 4 | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `motiongfx_authoring` | Misuse is a compile error; no behaviour change |
+| 4 | Prepared binding plan as a type (`prepare` returns it), replacing the runtime `prepared` flag | `scenery_motiongfx` | Misuse is a compile error; no behaviour change |
 | 5 | Dense sampling plan in core: lens, subject, ease and interpolation resolved once when compiling, sorted by source type and field | `motiongfx` | Sampling A/B measured; backward seeks still tested |
 | 5b | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
 | 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `vello_winit_motiongfx` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
 | 7 | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
-| 8 | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; `IntoField` checked for coherence, inference and errors on three examples. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
+| 8 | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; Integration-owned inline-input builders checked for inference and errors; no Scenery extension hooks. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
 
 ### The split and after
 
@@ -802,7 +788,7 @@ independent of it and can come in any order.
 | --- | --- | --- | --- |
 | 9 | Move the examples onto phase 8's `scenery_2d`; the rest of `motiongfx_2d` and all of `motiongfx_authoring` become `scenery_motiongfx` | `scenery_2d`, `scenery_motiongfx` | World and objects free of MotionGfx; examples on the integration with identical frame fingerprints; `motiongfx_2d` and `motiongfx_authoring` removed |
 | 10 | `scenery_text`: done during phase 8, which its Text kind needs; `FontWeight`'s interpolation moved to `motiongfx_2d` with a local marker | text | Text shaping free of MotionGfx |
-| 11 | `scenery_winit`, playback and `player`; `scenery_audio` | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
+| 11 | `scenery_winit`, playback and `player`; `scenery_audio` (audio extraction done) | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
 | 13 | Object lifetimes on the timeline, on phase 8's `hide`/`show` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
 | 14 | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
@@ -814,8 +800,8 @@ AGENTS.md's verification list changes in phases 9–12 as crates are renamed.
 
 - **Migration size.** Phases 9–12 touch every example, both hosts and the
   editor. Done one crate at a time with examples passing at each step.
-- **Builder hook ergonomics.** Coherence, inference across mixed constants
-  and signals, and error messages are unproven; the fallback (`scene.bind`
+- **Graphics builder ergonomics.** The Circle prototype accepts constants
+  and computations; all kinds and public diagnostics still need migration; the fallback (`scene.bind`
   after `add`) is longer to write.
 - **Newtype sources.** Column storage needs a newtype per animatable column
   that shares a value type with another.

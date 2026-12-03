@@ -28,14 +28,14 @@ engine, build a complete editor, or introduce ECS.
 | --- | --- |
 | [`motiongfx`](../crates/motiongfx/README.md) | Typed actions, timelines, ordering, baking and sampling; independent of graphics/windowing. |
 | [`motiongfx_interp`](../crates/motiongfx_interp/README.md) | Interpolation support. |
-| [`motiongfx_authoring`](../crates/motiongfx_authoring/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. No graphics/window dependency. |
+| [`scenery_motiongfx`](../crates/scenery_motiongfx/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. Optional timeline audio adapters; no window dependency. Graphics migration is pending. |
 | [`motiongfx_2d`](../crates/motiongfx_2d/README.md) | Portable 2D objects/storage, geometry, styles, typed handles, attachments and camera semantics. Uses Kurbo/Peniko directly, not Vello/Winit. |
 | [`peniko_motiongfx`](../crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
 | [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
 | [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. Built alongside `motiongfx_2d`; the authoring migration is pending. See [scenery-2d.md](scenery-2d.md). |
-| [`motiongfx_audio`](../crates/motiongfx_audio/README.md) | Sound events (notes on synth/SoundFont instruments, sample plays) as `Animation`s, voices, mixing, offline rendering and live playback (`Player`/`Mixer`; cpal output behind a feature). Depends on authoring only; no window or graphics. |
-| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). No `scenery_*` crate depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink. See [render.md](render.md). |
-| [`vello_winit_motiongfx`](../crates/vello_winit_motiongfx/README.md) | Native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio()` drives `motiongfx_audio` from the clock. |
+| [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations, compiled-scene scores and clock-driven playback. |
+| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Only the `scenery_motiongfx` integration depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink. See [render.md](render.md). |
+| [`vello_winit_motiongfx`](../crates/vello_winit_motiongfx/README.md) | Native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio()` drives `scenery_motiongfx::audio` from the clock. |
 | [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the sampled scene into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `vello_winit_motiongfx`. Depends on a local zgui fork checkout (`../../zgui`). The examples use it with their `zgui` feature. |
 
 The two hosts have different jobs. `vello_winit_motiongfx` is the
@@ -45,7 +45,7 @@ time, with its controls drawn by Vello and no UI framework. `zgui_editor` is
 the start of a larger editor and may grow its own playback model; it depends
 on the player crate, never the other way round, so editor work costs the
 player nothing.
-| [`motiongfx_scene`](../crates/motiongfx_scene/README.md) | Serializable scene/timeline documents, named registries and compilation into core actions. Distinct from live `motiongfx_authoring::Scene<M>`; not currently a dependency of native authoring. |
+| [`motiongfx_scene`](../crates/motiongfx_scene/README.md) | Serializable scene/timeline documents, named registries and compilation into core actions. Distinct from live `scenery_motiongfx::Scene<M>`; not currently a dependency of native authoring. |
 | [`bevy_motiongfx`](../crates/bevy_motiongfx/README.md) | Separate Bevy integration, currently excluded from the workspace (with `bevy_examples`) so tooling does not load Bevy. The Vello/Winit authoring path does not require Bevy. |
 | [`velyst_motiongfx`](../crates/velyst_motiongfx/README.md) | Existing Bevy/Velyst/Typst integration, currently excluded from the workspace pending dependency compatibility. Not yet the text implementation for this Vello host. |
 
@@ -56,13 +56,13 @@ crate; further splits should have concrete responsibilities.
 
 Implementation entry points:
 
-- [Standalone source descriptions](../crates/motiongfx_authoring/src/source.rs),
-  [signals and storage](../crates/motiongfx_authoring/src/signals.rs), and
-  [prepared dependency evaluation](../crates/motiongfx_authoring/src/bindings.rs).
-- [Generic descriptors](../crates/motiongfx_authoring/src/object.rs),
+- [Standalone source descriptions](../crates/scenery_motiongfx/src/source.rs),
+  [signals and storage](../crates/scenery_motiongfx/src/signals.rs), and
+  [prepared dependency evaluation](../crates/scenery_motiongfx/src/bindings.rs).
+- [Generic descriptors](../crates/scenery_motiongfx/src/object.rs),
   [portable builders](../crates/motiongfx_2d/src/object.rs),
-  [reactive input registration](../crates/motiongfx_authoring/src/input.rs),
-  [shared finalisation/sampling](../crates/motiongfx_authoring/src/scene.rs), and
+  [reactive input registration](../crates/scenery_motiongfx/src/input.rs),
+  [shared finalisation/sampling](../crates/scenery_motiongfx/src/scene.rs), and
   [painting](../crates/motiongfx_2d/src/paint/mod.rs) into a
   [sink](../crates/scenery_render/src/sink.rs).
 - [Direct update target borrowing](../crates/motiongfx_2d/src/updates.rs) and
@@ -533,7 +533,7 @@ and events both lower to core **cues** (numbered points that core's
 combinators shift exactly like clips), so authoring never recomputes
 offsets. Core has no named markers; authoring maps each cue to its marker
 name or event payload after compiling, and `compiled.events::<E>()` reads
-events by payload type. `motiongfx_audio` makes the payloads (`note`,
+events by payload type. `scenery_motiongfx::audio` makes the payloads (`note`,
 `play`), collects them with `Score::new(&compiled)`, renders offline, and
 plays live from the host clock. Sampling ignores events, so seeking and
 visual sampling are unchanged. Sound plays during forward playback only.
@@ -601,3 +601,13 @@ Update this note when a boundary or decision changes. Label proposed features
 as proposals and record actual limitations; avoid treating old conversational
 sketches, unmeasured performance estimates, or this future-options section as
 implemented functionality.
+
+## Scenery migration status
+
+Authoring foundations and audio extraction are implemented; see
+[the migration record](scenery-integration.md). Scenery's world remains independent.
+The private inline-input prototype introduces no Scenery extension traits.
+Public graphics handles/builders, `scenery_winit`, playback controls and the
+editor are the next migration steps. Personal examples and the editor may
+live in a separate application repository depending on the integration;
+repository placement is not a dependency requirement. No repository was created.

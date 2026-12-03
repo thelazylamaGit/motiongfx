@@ -90,7 +90,7 @@ impl<M: crate::Model2d> SceneObject<M> for Line {
     type Handle = Handle<Line>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Handle<Line> {
         let id = LineId(scene.model_mut().canvas_mut().lines.len());
         scene.model_mut().canvas_mut().lines.push(self);

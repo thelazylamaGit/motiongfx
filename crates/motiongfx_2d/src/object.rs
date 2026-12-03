@@ -2,7 +2,7 @@
 use crate::{Canvas, Input, Model2d, SceneObject, World};
 use motiongfx::prelude::{Path, SubjectSource, ThreadSafe};
 use motiongfx::subject::SubjectId;
-use motiongfx_authoring::{ObjectDefinition, Property};
+use scenery_motiongfx::{ObjectDefinition, Property};
 /// An object description being built, such as `Circle::new(10.0).fill(..)`.
 #[must_use = "an object is only drawn after it is passed to `scene.add(..)`"]
 pub struct Object<T: SceneObject<M>, M: Model2d = Canvas>(
@@ -23,10 +23,10 @@ impl<T: SceneObject<M>, M: Model2d> Object<T, M> {
     }
     pub(crate) fn insert_with(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
         insert: impl FnOnce(
             T,
-            &mut motiongfx_authoring::Scene<M>,
+            &mut scenery_motiongfx::Scene<M>,
         ) -> T::Handle,
     ) -> T::Handle
     where
@@ -37,7 +37,7 @@ impl<T: SceneObject<M>, M: Model2d> Object<T, M> {
     pub(crate) fn on_insert(
         &mut self,
         field: motiongfx::field_path::field::UntypedField,
-        register: impl Fn(&mut motiongfx_authoring::Scene<M>, T::Handle)
+        register: impl Fn(&mut scenery_motiongfx::Scene<M>, T::Handle)
         + Send
         + Sync
         + 'static,
@@ -76,7 +76,7 @@ where
     type Handle = T::Handle;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> T::Handle {
         self.0.insert_into(scene)
     }

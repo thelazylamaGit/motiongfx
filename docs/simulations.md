@@ -65,9 +65,9 @@ the run, for the `simulations` example's two simulations:
 | 5 min | 18,000 | 0.64 ms |
 | 5 min, plus 50 circles following the ball | 18,000 | 9.5 ms |
 
-Implementation: [simulation.rs](../crates/motiongfx_authoring/src/simulation.rs)
+Implementation: [simulation.rs](../crates/scenery_motiongfx/src/simulation.rs)
 (source, storage and stepping) and `CompiledScene::run_simulations` in
-[scene.rs](../crates/motiongfx_authoring/src/scene.rs).
+[scene.rs](../crates/scenery_motiongfx/src/scene.rs).
 
 ## Tier 2: checkpoints and re-simulation (when memory matters)
 

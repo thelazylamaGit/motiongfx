@@ -3,7 +3,7 @@
 //! or change of direction.
 
 use crate::{PlaybackMode, PlaybackState};
-use motiongfx_audio::{AudioOutput, OutputError, Score};
+use scenery_motiongfx::audio::{AudioOutput, OutputError, Score};
 use std::time::Duration;
 
 /// The scene's audio output and what the clock did on the last tick.
@@ -38,7 +38,7 @@ impl AudioSync {
     }
 
     /// Play at `speed` times real time; see
-    /// [`Player::set_speed`](motiongfx_audio::Player::set_speed).
+    /// [`Player::set_speed`](scenery_motiongfx::audio::Player::set_speed).
     ///
     /// # Panics
     ///
@@ -49,7 +49,7 @@ impl AudioSync {
     }
 
     /// Scale the whole mix by `gain`, from 0 to 1; see
-    /// [`Player::set_volume`](motiongfx_audio::Player::set_volume).
+    /// [`Player::set_volume`](scenery_motiongfx::audio::Player::set_volume).
     pub fn set_volume(&mut self, gain: f32) {
         self.output.set_volume(gain);
     }

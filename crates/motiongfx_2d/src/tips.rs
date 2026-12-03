@@ -30,14 +30,14 @@ pub trait LineTip<M: Model2d = Canvas>: sealed::Sealed {
     #[doc(hidden)]
     fn attach(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> (Self::Handle, Option<EndpointTip>);
 }
 impl<M: Model2d> LineTip<M> for NoTip {
     type Handle = NoTip;
     fn attach(
         self,
-        _: &mut motiongfx_authoring::Scene<M>,
+        _: &mut scenery_motiongfx::Scene<M>,
     ) -> (NoTip, Option<EndpointTip>) {
         (self, None)
     }
@@ -46,7 +46,7 @@ impl<M: Model2d> LineTip<M> for Object<Circle, M> {
     type Handle = Handle<Circle>;
     fn attach(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> (Handle<Circle>, Option<EndpointTip>) {
         assert!(
             self.state().parent.is_none(),
@@ -64,7 +64,7 @@ macro_rules! attach {
             type Handle = Handle<$shape>;
             fn attach(
                 self,
-                scene: &mut motiongfx_authoring::Scene<M>,
+                scene: &mut scenery_motiongfx::Scene<M>,
             ) -> (Handle<$shape>, Option<EndpointTip>) {
                 let handle = self
                     .insert_with(scene, |shape, scene| {
@@ -245,9 +245,9 @@ impl<S, E> From<LineTipHandle<S, E>> for Handle<Line> {
     }
 }
 impl<S: Copy + ThreadSafe, E: Copy + ThreadSafe, M>
-    motiongfx_authoring::ObjectHandle<M> for LineTipHandle<S, E>
+    scenery_motiongfx::ObjectHandle<M> for LineTipHandle<S, E>
 where
-    Line: motiongfx_authoring::WorldObject<LineId, M>,
+    Line: scenery_motiongfx::WorldObject<LineId, M>,
 {
     type Id = LineId;
     type State = Line;
@@ -261,7 +261,7 @@ impl<M: Model2d, S: LineTip<M>, E: LineTip<M>> SceneObject<M>
     type Handle = LineTipHandle<S::Handle, E::Handle>;
     fn insert_into(
         self,
-        scene: &mut motiongfx_authoring::Scene<M>,
+        scene: &mut scenery_motiongfx::Scene<M>,
     ) -> Self::Handle {
         let line = self.line.insert_into(scene);
         let (start_tip, start) = self.start_tip.attach(scene);

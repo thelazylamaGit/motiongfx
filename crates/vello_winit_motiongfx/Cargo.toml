@@ -9,10 +9,10 @@ repository.workspace = true
 [features]
 # Play the scene's sound events (`Window::audio`) through the default
 # output device.
-audio = ["dep:motiongfx_audio"]
+audio = ["dep:scenery_motiongfx", "scenery_motiongfx/cpal"]
 
 [dependencies]
-motiongfx_audio = { workspace = true, optional = true, features = ["cpal"] }
+scenery_motiongfx = { workspace = true, optional = true }
 motiongfx_2d = { workspace = true }
 scenery_render = { workspace = true }
 scenery_render_vello = { workspace = true }

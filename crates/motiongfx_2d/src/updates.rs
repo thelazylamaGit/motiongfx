@@ -1,7 +1,7 @@
 //! Safe typed access to 2D callback targets.
 use crate::*;
 use motiongfx::prelude::ThreadSafe;
-use motiongfx_authoring::{
+use scenery_motiongfx::{
     BindMutHandle, BindMutStorage, BindMutTargets, BindMutWriter,
     BindingDependency,
 };

@@ -2,7 +2,7 @@
 //! a fill. A [`Handle`] to an object with one gets its methods, and
 //! generic code can require it of `T` in `Handle<T>`.
 use crate::{Canvas, Color, Handle, Model2d, Object2d, Point};
-use motiongfx_authoring::{Animation, Field, Target, WorldObject};
+use scenery_motiongfx::{Animation, Field, Target, WorldObject};
 
 /// The field of `T` identified by marker `F`.
 type FieldOf<T, V, F> = Target<<T as Object2d>::Id, T, V, F>;
@@ -210,8 +210,8 @@ pub(crate) use capabilities;
 // `$id`, which makes them animatable in any world with a 2D model.
 macro_rules! stored_in {
     ($state:ty, $id:ty, $storage:ident) => {
-        impl<M: crate::Model2d>
-            motiongfx_authoring::WorldObject<$id, M> for $state
+        impl<M: crate::Model2d> scenery_motiongfx::WorldObject<$id, M>
+            for $state
         {
             fn get(
                 world: &crate::World<M>,

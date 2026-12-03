@@ -1,7 +1,7 @@
 //! [`Handle`]: a typed reference to one object in a scene.
 use motiongfx::prelude::ThreadSafe;
 use motiongfx::subject::SubjectId;
-use motiongfx_authoring::{ObjectHandle, WorldObject};
+use scenery_motiongfx::{ObjectHandle, WorldObject};
 
 /// A 2D object type that a scene stores, such as [`Circle`](crate::Circle).
 /// Its [`Handle`]s identify single objects of the type.
