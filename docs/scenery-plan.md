@@ -354,6 +354,11 @@ at 10k+ objects; at 64 bars threads cost more than they save.
 
 ## Integration (`scenery_motiongfx`)
 
+Before the audio move, see the [step 1 audio audit](scenery-audio-audit.md).
+The engine and backends are independent, but direct triggering, score
+extraction, timeline scheduling and CPAL ownership need explicit seams.
+The audit is complete; no audio crate has moved yet.
+
 ### Sources for core
 
 Core's `SubjectSource<I, S>` lends a source by ID. With column storage each
@@ -770,7 +775,11 @@ the work twice.
 Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`), as are
 5b (the clip index, `efa8006`) and 7 ([render.md](render.md): the display
 list, its backends, and the wgpu backend as both hosts' default). Phase 8
-is next, designed in [scenery-2d.md](scenery-2d.md). Phases 4–6 are
+storage and Text are implemented; remaining exit criteria and measurements
+are in [scenery-2d.md](scenery-2d.md). Per-glyph colours, transforms and
+stroked glyph runs are done (`9f87289`); step 0 measures text painting below
+`motiongfx_2d`, with some non-text update/churn regressions still open.
+Phases 4–6 are
 independent of it and can come in any order.
 
 | # | Phase | Main crates | Exit criteria |

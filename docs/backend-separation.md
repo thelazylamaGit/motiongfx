@@ -112,6 +112,21 @@ improvement has been benchmarked or claimed.
 Run the affected tests, doctests, Clippy and formatting commands in AGENTS.md.
 Headless checks are not visual window validation.
 
+## Standalone world (phase 8)
+
+`scenery_2d` now provides the replacement storage and Painter alongside the
+existing authoring path. It depends on `scenery_text` and `scenery_render`,
+with no MotionGfx dependency, including `motiongfx_interp`. Text layout and
+selection-span mapping belong to its text rows and are refreshed by
+`World::update`; the font system is allocated only when needed. The painter
+reads that layout and emits glyph runs with per-glyph colours and transforms,
+and an optional outline pass. Backend recorders split runs as required by
+their glyph APIs. See [scenery-2d.md](scenery-2d.md) for decisions and counts.
+
+The existing examples, hosts and editor still use `motiongfx_2d`; this
+standalone world has not yet replaced their authoring adapter. The planned
+audio boundary is audited in [scenery-audio-audit.md](scenery-audio-audit.md).
+
 ## Later mixed rendering
 
 A future 3D model can share the same authoring lifecycle and core timeline.
