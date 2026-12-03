@@ -21,6 +21,11 @@
 # Needs valgrind and `cargo install gungraun-runner --version 0.20.1`.
 set -euo pipefail
 
+# One codegen unit per crate: otherwise how rustc partitions a crate into
+# units (and so what it inlines) shifts when unrelated code changes, and
+# unchanged functions report different counts.
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+
 if [ $# -lt 4 ]; then
     sed -n '2,18p' "$0"
     exit 1

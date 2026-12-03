@@ -51,8 +51,9 @@ is the reference for working usage.
 - Measure before claiming a performance change (setup, sampling and rendering
   are separate costs). A/B CPU work by instruction count first:
   `scripts/callgrind/ab.sh` (callgrind in WSL; usage in the script) builds a
-  gungraun harness against a revision and the working tree. Counts are
-  deterministic, so no difference is noise. Wall-clock bench noise on this
+  gungraun harness against a revision and the working tree, with one codegen
+  unit so unchanged code keeps its counts. Counts are deterministic, so no
+  difference is noise; read per-function counts before attributing one. Wall-clock bench noise on this
   machine reaches ~30%; use Criterion through `scripts/bench.ps1` only for
   effects counts can't show (cache misses, memory bandwidth), against a
   baseline saved in the same session.

@@ -73,22 +73,22 @@ and measured operations are identical. These are instructions, not timings.
 
 | Case | Before | After | Change |
 | --- | ---: | ---: | ---: |
-| Collect compiled-scene score | 16,092 | 18,958 | +17.810% |
-| Offline rendering | 3,444,249 | 3,461,031 | +0.487% |
-| Live advance + callbacks | 3,855,639 | 3,882,813 | +0.705% |
+| Collect compiled-scene score | 15,741 | 17,235 | +9.491% |
+| Offline rendering | 3,457,204 | 3,457,205 | +0.00003% |
+| Live advance + callbacks | 3,877,986 | 3,878,688 | +0.018% |
 
-Neutral score construction accepts unordered events and adds a stable sort
-by start; old compiled-scene events were already ordered. This is setup work,
-not frame sampling. The offline renderer and voice engine retain their
-original algorithms. Most offline instruction growth is attributed to the
-unchanged engine's generated render body; the live path also crosses the new
-controller boundary and checks frame overflow. These differences are real,
-not benchmark noise. Audio is therefore not claimed to be instruction-identical
-or zero-overhead. No layout tricks or algorithm changes were added to recover
-old binary counts. This workload does not benchmark synthesis or decoding.
+Measured with one codegen unit per crate (`ab.sh` sets it): with the
+default partitioning the unchanged engine's render body reported +0.49%.
+Neutral score construction accepts unordered events, so it checks their
+order and sorts only when needed; compiled-scene events arrive ordered, and
+the check (about 15 instructions per event, once) is the remaining setup
+cost. The hot controller and score queries are `#[inline]` so live playback
+inlines across the new crate boundary as it did inside one crate. The
+offline renderer and voice engine keep their original algorithms. This
+workload does not benchmark synthesis or decoding.
 
 ```powershell
-wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh audio-split 0f19f48 scripts/callgrind/audio motiongfx motiongfx_interp motiongfx_authoring:scenery_motiongfx motiongfx_audio:scenery_audio scenery_2d scenery_text scenery_render peniko_motiongfx'
+wsl -d Ubuntu -- bash -lc 'bash /mnt/c/Files/Code/Rust/voxell/motiongfx/scripts/callgrind/ab.sh audio-fix 0f19f48 scripts/callgrind/audio motiongfx motiongfx_interp motiongfx_authoring:scenery_motiongfx motiongfx_audio:scenery_audio scenery_2d scenery_text scenery_render peniko_motiongfx'
 ```
 
 `ab.sh` supports `old_name:new_name` crate arguments and optional
