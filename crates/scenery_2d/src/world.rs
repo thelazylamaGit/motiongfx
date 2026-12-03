@@ -61,6 +61,12 @@ pub(crate) struct Nodes {
     pub draws: Vec<Draws>,
     pub local: Vec<Transform>,
     pub opacity: Vec<f64>,
+    /// Whether the node, and so its subtree, is drawn.
+    pub active: Vec<bool>,
+    /// The drawing order without inactive subtrees: what is painted.
+    pub drawn: Vec<u32>,
+    /// Whether `drawn` is behind `active`.
+    drawn_stale: bool,
     /// The parent's world transform, identity for a root: computed.
     pub inherited: Vec<Affine>,
     /// `inherited × local`: computed.
@@ -81,6 +87,7 @@ impl Nodes {
         self.draws.push(draws);
         self.local.push(Transform::IDENTITY);
         self.opacity.push(1.0);
+        self.active.push(true);
         self.inherited.push(Affine::IDENTITY);
         self.world.push(Affine::IDENTITY);
         self.inherited_opacity.push(1.0);
@@ -105,11 +112,30 @@ impl Nodes {
         self.draws.swap_remove(r);
         self.local.swap_remove(r);
         self.opacity.swap_remove(r);
+        self.active.swap_remove(r);
         self.inherited.swap_remove(r);
         self.world.swap_remove(r);
         self.inherited_opacity.swap_remove(r);
         if r < self.draws.len() {
             self.changes.set(row);
+        }
+    }
+
+    /// Rebuilds `drawn` from the current order, stepping over inactive
+    /// subtrees: paid when objects come or go, so painting a frame pays
+    /// only for what is drawn.
+    fn collect_drawn(&mut self, tree: &Tree) {
+        self.drawn_stale = false;
+        self.drawn.clear();
+        let order = tree.order();
+        let mut at = 0;
+        while let Some(&row) = order.get(at) {
+            if self.active[row as usize] {
+                self.drawn.push(row);
+                at += 1;
+            } else {
+                at += tree.subtree_len(row);
+            }
         }
     }
 
@@ -283,6 +309,42 @@ impl World {
         Some(&mut self.nodes.opacity[row as usize])
     }
 
+    /// Whether `id` is set to be drawn. It is drawn only if its ancestors
+    /// are active too.
+    pub fn is_active(&self, id: impl Into<NodeId>) -> Option<bool> {
+        let row = self.row(id.into())?;
+        Some(self.nodes.active[row as usize])
+    }
+
+    /// Takes `id` and everything under it out of the picture, or puts it
+    /// back, without removing it: it keeps its ID, its data and its place
+    /// among its siblings, and painting skips it. For objects that come
+    /// and go over a timeline, where removing and adding again would
+    /// allocate on every seek. Takes effect at the next [`update`](Self::update);
+    /// transforms of inactive objects are kept current too.
+    ///
+    /// # Panics
+    ///
+    /// If `id` has been removed.
+    #[track_caller]
+    pub fn set_active(
+        &mut self,
+        id: impl Into<NodeId>,
+        active: bool,
+    ) {
+        let id = id.into();
+        let row = self.row(id).unwrap_or_else(|| {
+            panic!("activating {id:?}, which has been removed")
+        });
+        let r = row as usize;
+        if self.nodes.active[r] != active {
+            self.nodes.active[r] = active;
+            self.nodes.drawn_stale = true;
+            // Shown or hidden, not moved.
+            self.nodes.changes.set(row);
+        }
+    }
+
     /// `id`'s parent, if it has one.
     pub fn parent(&self, id: impl Into<NodeId>) -> Option<NodeId> {
         let row = self.row(id.into())?;
@@ -350,7 +412,9 @@ impl World {
     /// transforms and inherited opacities of objects written since the
     /// last update and of everything under them.
     pub fn update(&mut self) {
-        self.tree.update();
+        if self.tree.update() || self.nodes.drawn_stale {
+            self.nodes.collect_drawn(&self.tree);
+        }
         let moved = self.nodes.moved.len();
         if moved == 0 {
             return;
@@ -389,7 +453,9 @@ impl World {
 
     /// Whether [`update`](Self::update) has run since the last change.
     pub(crate) fn is_current(&self) -> bool {
-        self.nodes.moved.is_empty() && !self.tree.is_stale()
+        self.nodes.moved.is_empty()
+            && !self.nodes.drawn_stale
+            && !self.tree.is_stale()
     }
 }
 

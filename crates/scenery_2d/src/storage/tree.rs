@@ -173,6 +173,14 @@ impl Tree {
         &self.order[start as usize..(start + len) as usize]
     }
 
+    /// How many nodes `row`'s subtree holds, itself included: how far to
+    /// jump in [`order`](Self::order) to skip it.
+    #[inline]
+    pub fn subtree_len(&self, row: u32) -> usize {
+        debug_assert!(!self.stale, "the order is current");
+        self.runs[row as usize].len as usize
+    }
+
     /// The rows of `row`'s subtree, parents before children, into `out`,
     /// whether or not the order is current.
     pub fn subtree(&mut self, row: u32, out: &mut Vec<u32>) {
@@ -198,10 +206,11 @@ impl Tree {
         &self.order
     }
 
-    /// Rebuilds the drawing order if the hierarchy changed.
-    pub fn update(&mut self) {
+    /// Rebuilds the drawing order if the hierarchy changed. Returns
+    /// whether it did.
+    pub fn update(&mut self) -> bool {
         if !self.stale {
-            return;
+            return false;
         }
         self.stale = false;
         self.order.clear();
@@ -228,6 +237,7 @@ impl Tree {
                     len;
             }
         }
+        true
     }
 
     /// Pushes `slot`'s children so they pop first to last.

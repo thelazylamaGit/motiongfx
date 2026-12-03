@@ -151,13 +151,22 @@ pub struct Id<K> { index: u32, generation: u32, _kind: PhantomData<K> }
 - `Slots` maps index to dense row with free-list reuse (slot-map style);
   removal swaps the last row into the gap and patches its slot.
 
-### Lifetimes: parked slots
+### Lifetimes: inactive objects
 
-A despawned object keeps its slot index **parked** (generation unchanged,
-no dense row), so authored handles stay valid while it's absent and point
-at it again when it respawns. Removing outright (`world.remove`) bumps the
-generation instead. Respawn reinserts from the description kept by the
-integration. *Open: M4 measures despawn and respawn across a seek.*
+Objects that come and go over a timeline are all added once and switched
+with `world.set_active(id, bool)`, as `SetActive` does in Unity. An
+inactive object keeps its ID, row, data, caches and place among its
+siblings. It and its subtree aren't painted, though its transform is still
+kept current. Seeking never allocates, and the compiled timeline's IDs stay
+valid. `world.remove` stays for removing outright, which bumps the
+generation; a simulation or an editor deleting an object uses it.
+
+`update` keeps a second order, `drawn`, without inactive subtrees. It is
+rebuilt only on updates where something was activated, deactivated or
+moved in the hierarchy, stepping over each inactive subtree in one jump.
+Steady frames pay only for what is drawn, however many objects are
+inactive. Replaying spawn and despawn events on a seek belongs to
+`scenery_motiongfx`.
 
 ### Change tracking
 
@@ -240,7 +249,7 @@ against today's `Canvas` where a counterpart exists:
 | M1 | Painting into a display list | 10k and 100k rectangles and circles, flat; and nested three deep | Node table plus struct per kind vs today's `Canvas`; struct vs hot/cold columns; per-kind scale rules from the node transform |
 | M2 | Sampling writes through `apply_source` | 10k writes a frame to random objects | Generational lookup plus change bit vs a plain `Vec` index (expected within a few ns) |
 | M3 | Transform propagation | 100k flat; 10k in a deep tree; one changed parent with 1k children | Order walk; skipping clean subtrees |
-| M4 | Add, remove, despawn and respawn | 10k objects, a seek across 1k lifetimes | Parked slots; swap removal |
+| M4 | Add, remove, despawn and respawn | 10k objects, a seek across 1k lifetimes | Inactive objects vs swap removal |
 | M5 | An idle frame | 100k objects, nothing changed | Change bits let the frame be skipped |
 | M6 | Memory per object | each kind | Struct sizes and column overhead |
 | M7 | A cephal pass | 10k nodes in rows | That cephal's tree traits fit the node table (cost only; layout itself is phase 14) |
@@ -259,9 +268,11 @@ bench (Criterion means, pinned to the performance cores):
 | M3 | One write, 100k flat | 0.33 µs (was 416 µs as a full pass) |
 | M3 | 10k writes, 100k flat | 255–270 µs, writes included |
 | M3 | One write over a 10k tree | 47 µs (the whole tree) |
-| M4 | Remove and add 1k of 10k | 85–92 µs (was 102 ms) |
+| M4 | Remove and add 1k of 10k | 85–99 µs (was 102 ms) |
+| M4 | Seek across 1k lifetimes of 10k, there and back | 14 µs |
+| M4 | Paint 1k active of 100k | 16.7 µs if their rows are adjacent, 27 µs if every hundredth; 1k objects alone 16.7 µs |
 | M5 | Idle, 100k | 1.4 ns |
-| M6 | Per node | 192 B of columns; Rectangle 88 B, Circle 48 B, +4 B each |
+| M6 | Per node | 193 B of columns; Rectangle 88 B, Circle 48 B, +4 B each |
 
 Decided by them:
 
@@ -279,10 +290,21 @@ Decided by them:
 - **Removal** takes a subtree backwards in drawing order, by slot, so
   children always go before their parent even when a reparented child sits
   in a lower row.
+- **Lifetimes:** `set_active` rather than removing and adding, 7× cheaper
+  per seek and with no allocation. Painting from the `drawn` order rather
+  than skipping inactive subtrees while painting: skipping cost 207 µs a
+  frame with 99k inactive objects, against 27 µs. The rebuild makes a seek
+  cost 14 µs instead of 2.7 µs, paid only on frames where something comes
+  or goes.
+- **Inactive objects cost nothing per frame;** the scattered case is
+  slower only because each shown object's columns sit on cache lines of
+  their own. Objects that appear together are usually added together,
+  so this is left alone; if it ever matters, rows can be reordered into
+  drawing order when the hierarchy changes.
 - **Hot/cold columns:** not needed. The struct-per-kind tables already
   paint faster than `Canvas`.
 
-Still to measure: M4's parked lifetimes across a seek, and M7.
+Still to measure: M7.
 
 Phase 5 (core's dense sampling plan) is the larger lever for sampling
 cost and is independent of this storage; it can run before, during or

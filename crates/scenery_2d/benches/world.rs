@@ -5,7 +5,9 @@
 //! - `write`: sampled writes through IDs, with change bits (M2).
 //! - `update`: transform propagation (M3).
 //! - `idle`: a frame where nothing changed (M5).
-//! - `churn`: removing and adding objects (M4, without lifetimes yet).
+//! - `churn`: removing and adding objects (M4).
+//! - `active`: objects leaving and returning over a seek, and painting a
+//!   world where most are inactive (M4).
 //!
 //! Sizes (M6) are printed once. Run pinned to the performance cores:
 //!   ./scripts/bench.ps1 -p scenery_2d --bench world
@@ -91,7 +93,7 @@ fn bench_paint(c: &mut Criterion) {
     let mut group = c.benchmark_group("paint");
     let mut list = DisplayList::new();
     let mut painter = Painter::default();
-    for count in [10_000, 100_000] {
+    for count in [1_000, 10_000, 100_000] {
         let (world, _) = flat(count);
         group.bench_with_input(
             BenchmarkId::new("flat", count),
@@ -203,12 +205,58 @@ fn bench_churn(c: &mut Criterion) {
     });
 }
 
+fn bench_active(c: &mut Criterion) {
+    let mut group = c.benchmark_group("active");
+    let (mut world, ids) = flat(10_000);
+    // A seek across 1k lifetimes, there and back.
+    group.bench_function("seek/1000_of_10000", |b| {
+        b.iter(|| {
+            for active in [false, true] {
+                for &id in ids.iter().step_by(10) {
+                    world.set_active(id, active);
+                }
+                world.update();
+            }
+        });
+    });
+    // 1% active, every hundredth object: compare with `paint/flat/1000`.
+    let (mut world, ids) = flat(100_000);
+    for (index, &id) in ids.iter().enumerate() {
+        world.set_active(id, index % 100 == 0);
+    }
+    world.update();
+    let mut list = DisplayList::new();
+    let mut painter = Painter::default();
+    group.bench_function("paint/1000_of_100000", |b| {
+        b.iter(|| {
+            list.clear();
+            painter.paint(&world, VIEW, &mut list);
+            black_box(&list);
+        });
+    });
+    // The same 1% added together, so their rows sit side by side, as a
+    // timeline section's objects usually do.
+    for (index, &id) in ids.iter().enumerate() {
+        world.set_active(id, index < 1_000);
+    }
+    world.update();
+    group.bench_function("paint/1000_adjacent_of_100000", |b| {
+        b.iter(|| {
+            list.clear();
+            painter.paint(&world, VIEW, &mut list);
+            black_box(&list);
+        });
+    });
+    group.finish();
+}
+
 fn sizes() {
     let node = size_of::<Transform>()       // local
         + size_of::<f64>()                  // opacity
         + 2 * size_of::<Affine>()           // inherited, world
         + size_of::<f64>()                  // inherited opacity
         + 8                                 // which table and row
+        + 1                                 // active
         + 4 + 8                             // tree: slot, parent
         + 16                                // tree: sibling and child links
         + 8                                 // slot entry
@@ -227,6 +275,7 @@ fn all(c: &mut Criterion) {
     bench_update(c);
     bench_idle(c);
     bench_churn(c);
+    bench_active(c);
 }
 
 criterion_group!(benches, all);

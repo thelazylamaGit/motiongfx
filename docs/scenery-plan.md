@@ -251,17 +251,26 @@ runtime-composed objects, revisit then.
 
 - `world.add(..) -> RectId` and `world.remove(id)` are immediate and O(1)
   (swap-remove plus a generational index), for simulations and tools.
-- On a timeline, an object has a **lifetime**. Outside it, the object is not
-  in the dense columns, so sampling, transforms and rendering skip it.
-- Despawning frees dense column slots, render caches (path encodings, text
-  layouts, later GPU instances) and sampled state. It keeps the object's
-  description (its initial values), which is small.
-- Baking is deterministic, so seeking back into a lifetime re-inserts the
-  object from its description and samples it to the right state.
-- Authored handles are stable keys that map to "current slot or absent", so
-  they stay valid across despawn and respawn.
-- Combined with sampling only clips near the playhead (C1 in
-  `large-scenes.md`), despawned objects cost nothing per frame.
+- On a timeline, an object has a **lifetime**. Every object the timeline
+  uses is added once, and its lifetime switches it with
+  `world.set_active(id, bool)` (CSS's `display: none`, Unity's
+  `SetActive`): an inactive object keeps its ID, data and caches, isn't
+  painted, and costs nothing per frame. Seeking never allocates and
+  compiled IDs stay valid. Measured in `docs/scenery-2d.md` (M4).
+- Compiling turns lifetimes into sorted spawn and despawn events; a seek
+  replays only the events it crosses, forwards or backwards.
+- Lifetimes are separate from opacity: a fade is how an object looks
+  within its lifetime, so authored fades and lifetimes never fight.
+- **Intro and outro transitions** (as Svelte's `in:`/`out:` or Vue's
+  `<Transition>`) are plain animations: entering activates the object and
+  plays its intro; exiting plays its outro and deactivates the object at
+  the outro's end. A timeline knows the future, so unlike Svelte nothing
+  has to keep a removed object alive. Reusable transitions (fade, pop,
+  write-on) are functions returning an `Animation`. Live, untimed
+  transitions need a clock and belong to `scenery_ui`.
+- If memory matters in very long timelines, inactive objects can drop
+  their render caches and rebuild them when they return; their IDs and
+  data stay.
 
 Uses: different bar counts per sorting algorithm, transitions between scenes
 with different objects, freeing off-screen objects in large zoom-outs.
@@ -755,10 +764,10 @@ independent of it and can come in any order.
 | # | Phase | Main crates | Exit criteria |
 | --- | --- | --- | --- |
 | 9 | Move the examples onto phase 8's `scenery_2d`; the rest of `motiongfx_2d` and all of `motiongfx_authoring` become `scenery_motiongfx` | `scenery_2d`, `scenery_motiongfx` | World and objects free of MotionGfx; examples on the integration with identical frame fingerprints; `motiongfx_2d` and `motiongfx_authoring` removed |
-| 10 | `scenery_text` | text | Text shaping free of MotionGfx |
+| 10 | `scenery_text` (done during phase 8, which its Text kind needs) | text | Text shaping free of MotionGfx |
 | 11 | `scenery_winit`, playback and `player`; `scenery_audio` | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
-| 13 | Object lifetimes on the timeline | `scenery_2d`, integration | Despawn/respawn across seeks tested; sorting uses a bar count per algorithm |
+| 13 | Object lifetimes on the timeline, on phase 8's `set_active` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
 | 14 | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
 | later | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
 

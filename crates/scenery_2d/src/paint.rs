@@ -75,7 +75,7 @@ impl Painter {
         );
         let screen = view.screen();
         let nodes = &world.nodes;
-        for &row in world.tree.order() {
+        for &row in &nodes.drawn {
             let r = row as usize;
             let draws = nodes.draws[r];
             if draws == Draws::Nothing {
@@ -243,6 +243,50 @@ mod tests {
         assert_eq!(paint.fill.unwrap().components[3], 0.5);
         assert!(matches!(items[1], Item::Circle { .. }));
         let _ = (late, child);
+    }
+
+    /// The radii of the circles painted, in order.
+    fn radii(world: &World) -> Vec<f64> {
+        paint(world)
+            .items()
+            .filter_map(|item| match item {
+                Item::Circle { shape, .. } => Some(shape.radius),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_inactive_object_hides_its_subtree_and_returns_in_place() {
+        let mut world = World::new();
+        world.add(Circle::new(1.0));
+        let group = world.add(Group);
+        let inner = world.add_to(group, Circle::new(2.0));
+        world.add_to(inner, Circle::new(3.0));
+        world.add(Circle::new(4.0));
+        world.set_active(group, false);
+        world.update();
+        assert_eq!(radii(&world), [1.0, 4.0]);
+        assert_eq!(world.is_active(group), Some(false));
+        assert_eq!(world.is_active(inner), Some(true));
+
+        // Moved while hidden, it comes back where it now is.
+        world.transform_mut(group).unwrap().position.x = 10.0;
+        world.update();
+        world.set_active(group, true);
+        assert!(world.is_changed() && !world.is_current());
+        world.update();
+        assert_eq!(radii(&world), [1.0, 2.0, 3.0, 4.0]);
+        let x = world.world_transform(inner).unwrap() * Point::ZERO;
+        assert_eq!(x.x, 10.0);
+
+        // Removal moves rows; the flag moves with them.
+        world.remove(group);
+        assert_eq!(world.is_active(inner), None);
+        let late = world.add(Circle::new(5.0));
+        world.set_active(late, false);
+        world.update();
+        assert_eq!(radii(&world), [1.0, 4.0]);
     }
 
     #[test]
