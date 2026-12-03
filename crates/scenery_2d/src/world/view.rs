@@ -41,6 +41,7 @@ impl World {
     /// registered here. Texts are laid out again at the next
     /// [`update`](Self::update).
     pub fn fonts_mut(&mut self) -> &mut FontSystem {
+        self.view_changed = true;
         self.texts_stale = true;
         self.fonts.get_or_insert_with(Box::default)
     }

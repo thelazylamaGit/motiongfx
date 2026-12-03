@@ -261,7 +261,7 @@ impl Text {
             return;
         }
         let layout = cache.prepared().expect("laid out just now");
-        spans.clear();
+        spans.resize_with(layout.runs.len(), Vec::new);
         covering.clear();
         centres.clear();
         centres.extend(self.selections.iter().map(|selection| {
@@ -281,8 +281,8 @@ impl Text {
                 self.selections[index as usize].range.range().len(),
             )
         });
-        for run in &layout.runs {
-            let mut run_spans: Vec<PaintSpan> = Vec::new();
+        for (run, run_spans) in layout.runs.iter().zip(spans) {
+            run_spans.clear();
             for (index, glyph) in run.glyphs.iter().enumerate() {
                 let start = covering.len();
                 covering.extend(order.iter().copied().filter(
@@ -305,7 +305,6 @@ impl Text {
                     });
                 }
             }
-            spans.push(run_spans);
         }
         *mapped = Some(key);
     }

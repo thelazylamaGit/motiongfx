@@ -247,6 +247,37 @@ fn the_outline_is_painted_behind_the_fill() {
 }
 
 #[test]
+fn every_runs_outline_is_behind_every_fill() {
+    let (world, _) = world_with(
+        Text::new("first\nsecond").stroke(Color::BLACK, 3.0),
+    );
+    let runs = runs(&world);
+    assert!(
+        runs.len() >= 4,
+        "multiple layout runs exercise pass ordering"
+    );
+    let outlines =
+        runs.iter().take_while(|(stroke, _)| *stroke).count();
+    assert_eq!(runs.len(), outlines * 2);
+    assert!(runs[outlines..].iter().all(|(stroke, _)| !stroke));
+}
+
+#[test]
+fn font_edits_request_a_redraw_after_layout_is_updated() {
+    let (mut world, _) = world_with(Text::new("Hello"));
+    world.clear_changes();
+    assert!(!world.is_changed());
+    world.fonts_mut();
+    world.update();
+    assert!(
+        world.is_changed(),
+        "a host must redraw after font edits"
+    );
+    world.clear_changes();
+    assert!(!world.is_changed());
+}
+
+#[test]
 fn letters_and_words_select_every_part() {
     let (mut world, text) = world_with(Text::new("Make words"));
     let content = Arc::clone(&world[text].content);

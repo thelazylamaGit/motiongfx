@@ -61,33 +61,28 @@ pub(super) fn text(
         .then(|| {
             Stroke::new(text.stroke_width).with_join(Join::Round)
         });
-    for (index, run) in layout.runs.iter().enumerate() {
-        let run_with = |style| GlyphRun {
-            transform,
-            font: &run.font,
-            font_size: run.font_size,
-            normalized_coords: &run.normalized_coords,
-            style,
-        };
-        if let Some(outline) = &outline {
+    let mut paint = |pass, style| {
+        for (index, run) in layout.runs.iter().enumerate() {
             layer(
                 sink,
-                run_with(GlyphStyle::Stroke(outline)),
+                GlyphRun {
+                    transform,
+                    font: &run.font,
+                    font_size: run.font_size,
+                    normalized_coords: &run.normalized_coords,
+                    style,
+                },
                 text,
                 (index, &run.glyphs),
-                Layer::Outline,
+                pass,
                 opacity,
             );
         }
-        layer(
-            sink,
-            run_with(GlyphStyle::Fill),
-            text,
-            (index, &run.glyphs),
-            Layer::Fill,
-            opacity,
-        );
+    };
+    if let Some(outline) = &outline {
+        paint(Layer::Outline, GlyphStyle::Stroke(outline));
     }
+    paint(Layer::Fill, GlyphStyle::Fill);
 }
 
 /// Sends one layout run with its selection spans, unless all are invisible.
