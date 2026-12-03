@@ -151,22 +151,24 @@ pub struct Id<K> { index: u32, generation: u32, _kind: PhantomData<K> }
 - `Slots` maps index to dense row with free-list reuse (slot-map style);
   removal swaps the last row into the gap and patches its slot.
 
-### Lifetimes: inactive objects
+### Lifetimes: hidden objects
 
 Objects that come and go over a timeline are all added once and switched
-with `world.set_active(id, bool)`, as `SetActive` does in Unity. An
-inactive object keeps its ID, row, data, caches and place among its
-siblings. It and its subtree aren't painted, though its transform is still
-kept current. Seeking never allocates, and the compiled timeline's IDs stay
-valid. `world.remove` stays for removing outright, which bumps the
-generation; a simulation or an editor deleting an object uses it.
+with `world.hide(id)` and `world.show(id)` (CSS's `display: none`,
+Unity's `SetActive`). A hidden object keeps its ID, row, data, caches and
+place among its siblings. It and its subtree aren't painted, though its
+transform is still kept current. Seeking never allocates, and the
+compiled timeline's IDs stay valid. `world.remove` stays for removing
+outright, which bumps the generation; a simulation or an editor deleting
+an object uses it. A removed ID reads as `None`, `remove` returns `false`
+for it, and changing it panics with the caller's line.
 
-`update` keeps a second order, `drawn`, without inactive subtrees. It is
-rebuilt only on updates where something was activated, deactivated or
-moved in the hierarchy, stepping over each inactive subtree in one jump.
-Steady frames pay only for what is drawn, however many objects are
-inactive. Replaying spawn and despawn events on a seek belongs to
-`scenery_motiongfx`.
+`update` keeps a second order, `drawn`: what is painted, without hidden
+subtrees or groups. It is rebuilt only on updates where something was
+hidden, shown, added, removed or moved in the hierarchy, stepping over
+each hidden subtree in one jump. Steady frames pay only for what is
+drawn, however many objects are hidden. Replaying spawn and despawn
+events on a seek belongs to `scenery_motiongfx`.
 
 ### Change tracking
 
@@ -205,8 +207,8 @@ and needs no lookup per sample.
 ### Text selections and composites
 
 Text selections stay a side table owned by the text kind (ranges of one
-text object, not nodes). Composite objects (a line with tips, a labelled
-arrow, a plot) become subtrees under a group node, which also gives them
+text object, not nodes). Composite objects (a labelled
+arrow, a plot; a line's tips are part of the line) become subtrees under a group node, which also gives them
 a transform and opacity of their own.
 
 ### Module boundary for 3D
@@ -272,7 +274,7 @@ bench (Criterion means, pinned to the performance cores):
 | M4 | Seek across 1k lifetimes of 10k, there and back | 14 µs |
 | M4 | Paint 1k active of 100k | 16.7 µs if their rows are adjacent, 27 µs if every hundredth; 1k objects alone 16.7 µs |
 | M5 | Idle, 100k | 1.4 ns |
-| M6 | Per node | 193 B of columns; Rectangle 88 B, Circle 48 B, +4 B each |
+| M6 | Per node | 145 B of columns; Rectangle 88 B, Circle 48 B, Triangle 72 B, Chevron 48 B, Path 56 B, Line 256 B (both tips inline), +4 B each |
 
 Decided by them:
 
@@ -290,19 +292,92 @@ Decided by them:
 - **Removal** takes a subtree backwards in drawing order, by slot, so
   children always go before their parent even when a reparented child sits
   in a lower row.
-- **Lifetimes:** `set_active` rather than removing and adding, 7× cheaper
-  per seek and with no allocation. Painting from the `drawn` order rather
-  than skipping inactive subtrees while painting: skipping cost 207 µs a
-  frame with 99k inactive objects, against 27 µs. The rebuild makes a seek
+- **Lifetimes:** hiding and showing rather than removing and adding, 7×
+  cheaper per seek and with no allocation. Painting from the `drawn` order rather
+  than skipping hidden subtrees while painting: skipping cost 207 µs a
+  frame with 99k hidden objects, against 27 µs. The rebuild makes a seek
   cost 14 µs instead of 2.7 µs, paid only on frames where something comes
   or goes.
-- **Inactive objects cost nothing per frame;** the scattered case is
+- **Hidden objects cost nothing per frame;** the scattered case is
   slower only because each shown object's columns sit on cache lines of
   their own. Objects that appear together are usually added together,
-  so this is left alone; if it ever matters, rows can be reordered into
-  drawing order when the hierarchy changes.
+  so this is left alone.
+- **Rows stay in insertion order.** Moving every row column into drawing
+  order whenever the hierarchy changed was tried, on a nested scene built
+  breadth-first so its rows started out of order: updating and painting
+  10k nested gained under 1%, 100k nested nothing (537 against 539 µs),
+  while removing and adding 1k of 10k doubled (103 to 203 µs), since
+  every swap removal breaks the order. Propagation reads one parent per
+  row and writes rows in a predictable pattern, which the prefetcher
+  already hides.
+- **Opacity down the tree is stored** (`total_opacity`), computed with
+  the world transform, so painting reads one column instead of
+  multiplying up through every ancestor. Parents stay `Option<u32>`: a
+  `u32` with a sentinel saved 4 B a node but cost 2–3 instructions a row
+  in propagation and the order rebuild.
+- **The parent's transform is looked up, not stored.** Painting reads a
+  child's parent from the parent's `world` entry. Keeping a copy per node
+  (48 B) saved nested painting 1.3% but cost updates 5–7% and removing
+  and adding 2.6%, as propagation wrote two transforms a node.
+- **Whether a node is shown is a `bool` column** of its own, read by
+  the `drawn` rebuild alone.
+- **Groups are left out of `drawn`.** It costs about 3 instructions a row
+  when the order is rebuilt (seeking across 1k of 10k lifetimes +13% on a
+  flat scene with no groups) and saves building a frame for every group on
+  every painted frame (painting 10k nested −28%).
+- **Line tips are part of the line**, as SVG markers, Motion Canvas arrows
+  and Figma's line ends are: `Line::new(a, b).end_tip(Triangle::new(..))`
+  stores `start_tip` and `end_tip: Option<LineTip>` (a circle, triangle or
+  chevron) on the line, animated like any other field. Tips have no
+  transform or opacity of their own; something that needs one is a child
+  object. The shaft is a stroke and a tip a fill, so they are drawn as
+  separate items: the shaft stops at each tip's back edge, so its cap and
+  dashes don't show through the tip. How far a tip reaches back is exact
+  by construction (a triangle's or chevron's `size`, a circle's radius;
+  an open chevron covers none of the line), so nothing about placement is
+  cached; tips that don't fit shrink together. A future `Path` reuses
+  this with its end tangents. Line is 256 B with both tips inline (112 B
+  without); boxing them would save 128 B a line for an allocation per
+  tip and a pointer hop a frame.
+- **Painter caches are keyed by content** (a triangle's or chevron's
+  size, angle and radius; a path's geometry pointer and range), per table
+  row and per line end. A row that now holds another object, or a tip
+  that changed kind, fails the key, so caches need no change bits and
+  survive swap removal. Outlines are kept already flipped for drawing.
+  Rebuilding chevrons every frame instead cost the line-heavy frame 11%.
+  `circle` and `rectangle` are forced inline into the walk: a second
+  caller (line tips) had stopped `circle` being inlined, costing 9% on
+  the nested scene.
+- **Camera and background** live on the world (`camera_mut`,
+  `background_mut`), marking it changed. The camera follows a target
+  node's position only.
 - **Hot/cold columns:** not needed. The struct-per-kind tables already
   paint faster than `Canvas`.
+
+Instruction counts (callgrind, `scripts/callgrind/ab.sh` with the
+`scenery_2d` harness) for all the kinds against rectangles and circles
+alone (`affd959`): painting +0.5–2.3%, a nested update ±0, 10k writes of
+100k −0.7%, seeking across lifetimes +0.7%, removing and adding 1k of 10k
++3.8% (dispatch over seven tables). Small functions on the removal and
+lifetime paths (`hide`, `show`, the tables' and tree's `swap_remove`)
+carry `#[inline]`, and the panic for a removed ID sits in a `#[cold]`
+function: with seven kinds the callers grew past LLVM's inlining
+threshold, which cost seeks 13% and removal 6%.
+
+Against `motiongfx_2d` painting the same frames (instruction counts from
+`scripts/callgrind/scenery_2d_vs_motiongfx_2d`, scenes from the parity
+test, freeing the scene not counted):
+
+| Frame | `motiongfx_2d` | `scenery_2d` | |
+| --- | --- | --- | --- |
+| 10k rectangles and circles | 4.71M | 4.41M | −6.3% |
+| 2k lines with tips, triangles, chevrons, paths | 2.48M | 1.54M | −38% |
+| The same, a new painter's first frame | 5.21M | 4.42M | −15% |
+
+The first frame reuses a display list that held a frame before, as a
+host's does: growing one from empty is the same work on both sides, but
+how often `realloc` can grow in place depends on the heap the setup left,
+which moved the comparison by 3%.
 
 Still to measure: M7.
 

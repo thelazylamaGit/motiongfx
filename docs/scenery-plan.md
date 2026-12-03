@@ -253,8 +253,8 @@ runtime-composed objects, revisit then.
   (swap-remove plus a generational index), for simulations and tools.
 - On a timeline, an object has a **lifetime**. Every object the timeline
   uses is added once, and its lifetime switches it with
-  `world.set_active(id, bool)` (CSS's `display: none`, Unity's
-  `SetActive`): an inactive object keeps its ID, data and caches, isn't
+  `world.hide(id)` and `world.show(id)` (CSS's `display: none`, Unity's
+  `SetActive`): a hidden object keeps its ID, data and caches, isn't
   painted, and costs nothing per frame. Seeking never allocates and
   compiled IDs stay valid. Measured in `docs/scenery-2d.md` (M4).
 - Compiling turns lifetimes into sorted spawn and despawn events; a seek
@@ -268,7 +268,7 @@ runtime-composed objects, revisit then.
   has to keep a removed object alive. Reusable transitions (fade, pop,
   write-on) are functions returning an `Animation`. Live, untimed
   transitions need a clock and belong to `scenery_ui`.
-- If memory matters in very long timelines, inactive objects can drop
+- If memory matters in very long timelines, hidden objects can drop
   their render caches and rebuild them when they return; their IDs and
   data stay.
 
@@ -793,7 +793,7 @@ independent of it and can come in any order.
 | 10 | `scenery_text`: done during phase 8, which its Text kind needs; `FontWeight`'s interpolation moved to `motiongfx_2d` with a local marker | text | Text shaping free of MotionGfx |
 | 11 | `scenery_winit`, playback and `player`; `scenery_audio` | hosts, audio | Old host crates removed; editor on the integration (zgui UI, canvas through `zgui-wgpu`) |
 | 12 | Standalone proof and docs | example, docs | Scenery-only example (a sim) runs; dependency guard holds; AGENTS.md, architecture.md, READMEs updated |
-| 13 | Object lifetimes on the timeline, on phase 8's `set_active` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
+| 13 | Object lifetimes on the timeline, on phase 8's `hide`/`show` | integration | Enter and exit with intro and outro animations; seeks across them tested; sorting uses a bar count per algorithm |
 | 14 | Canvas layout and layout animation | layout, integration | Animated inputs and FLIP reorders; sorting bars as children of a row |
 | later | World serialisation and `motiongfx_scene` rework; `scenery_ui` and its DSL | | Separate plans |
 

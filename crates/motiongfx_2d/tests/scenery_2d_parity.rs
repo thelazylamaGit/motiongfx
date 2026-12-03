@@ -158,3 +158,246 @@ fn scenery_2d_paints_the_same_items_bit_for_bit() {
         );
     }
 }
+
+/// Lines with every option, triangles, chevrons and paths, seen through a
+/// moved camera: what each world gets for object `index`.
+mod shapes {
+    use std::sync::Arc;
+
+    pub fn dash(index: usize) -> Option<Arc<[f64]>> {
+        index.is_multiple_of(3).then(|| Arc::from([6.0, 3.0]))
+    }
+
+    /// Reveal, start and end offsets.
+    pub fn trim(index: usize) -> (f64, f64, f64) {
+        let reveal = if index % 4 == 1 { 0.6 } else { 1.0 };
+        let offset = if index % 5 == 2 { 4.0 } else { 0.0 };
+        (reveal, offset, offset / 2.0)
+    }
+
+    pub fn points(index: usize) -> ((f64, f64), (f64, f64)) {
+        let (x, y) = super::spot(index);
+        let length = 20.0 + (index % 9) as f64 * 10.0;
+        let turn = index as f64 * 0.7;
+        ((x, y), (x + length * turn.cos(), y + length * turn.sin()))
+    }
+
+    pub fn wedge(index: usize) -> (f64, f64) {
+        (
+            10.0 + (index % 4) as f64 * 4.0,
+            0.4 + (index % 5) as f64 * 0.3,
+        )
+    }
+}
+
+fn old_shapes(count: usize) -> String {
+    use motiongfx_2d::{Camera, Chevron, Line, Path, Triangle};
+    let mut scene = Scene::new();
+    scene.add(
+        Camera::new()
+            .position((20.0, -30.0))
+            .scale(1.25)
+            .rotation(0.1),
+    );
+    for index in 0..count {
+        let (position, scale, rotation) = transform(index);
+        let (size, angle) = shapes::wedge(index);
+        match index % 4 {
+            0 => {
+                let (start, end) = shapes::points(index);
+                let (reveal, start_offset, end_offset) =
+                    shapes::trim(index);
+                let mut line = Line::new(start, end)
+                    .stroke(hue(index), 2.0)
+                    .reveal(reveal)
+                    .start_offset(start_offset)
+                    .end_offset(end_offset);
+                if let Some(dash) = shapes::dash(index) {
+                    line = line.line_dash(dash).dash_offset(1.5);
+                }
+                match index % 3 {
+                    0 => {
+                        scene.add(line);
+                    }
+                    1 => {
+                        scene.add(
+                            line.start_tip(
+                                Circle::new(3.0).fill(hue(index + 1)),
+                            )
+                            .end_tip(
+                                Triangle::new()
+                                    .size(size)
+                                    .angle(angle)
+                                    .radius(1.5)
+                                    .fill(hue(index + 2)),
+                            ),
+                        );
+                    }
+                    _ => {
+                        scene.add(
+                            line.end_tip(
+                                Chevron::new()
+                                    .size(size)
+                                    .angle(angle)
+                                    .stroke(Color::WHITE, 1.5),
+                            ),
+                        );
+                    }
+                }
+            }
+            1 => {
+                scene.add(
+                    Triangle::new()
+                        .size(size)
+                        .angle(angle)
+                        .radius((index % 3) as f64)
+                        .fill(hue(index))
+                        .stroke(Color::BLACK, 1.0)
+                        .position(position)
+                        .scale(scale)
+                        .rotation(rotation),
+                );
+            }
+            2 => {
+                scene.add(
+                    Chevron::new()
+                        .size(size)
+                        .angle(angle)
+                        .stroke(hue(index), 2.0)
+                        .position(position)
+                        .rotation(rotation),
+                );
+            }
+            _ => {
+                let (start, end) = shapes::points(index);
+                scene.add(
+                    Path::new([start, (start.0, end.1), end])
+                        .stroke(hue(index), 1.5)
+                        .start(0.1)
+                        .end(if index % 2 == 0 { 1.0 } else { 0.7 })
+                        .position(position)
+                        .scale(scale)
+                        .rotation(rotation),
+                );
+            }
+        }
+    }
+    let mut animation = scene.compile(Vec::<Animation>::new());
+    animation.sample(std::time::Duration::ZERO);
+    let mut list = DisplayList::new();
+    Painter::default().paint(&animation, VIEW, &mut list);
+    format!("{:?}", list.items().collect::<Vec<_>>())
+}
+
+fn new_shapes(count: usize) -> String {
+    use scenery_2d::{
+        Chevron, Line, Path, Transform, Triangle, World,
+    };
+    let mut world = World::new();
+    *world.camera_mut() = scenery_2d::Camera {
+        position: (20.0, -30.0).into(),
+        scale: 1.25,
+        rotation: 0.1,
+        target: None,
+    };
+    for index in 0..count {
+        let (position, scale, rotation) = transform(index);
+        let placed = Transform {
+            position: position.into(),
+            scale,
+            rotation,
+        };
+        let (size, angle) = shapes::wedge(index);
+        match index % 4 {
+            0 => {
+                let (start, end) = shapes::points(index);
+                let (reveal, start_offset, end_offset) =
+                    shapes::trim(index);
+                let mut line =
+                    Line::new(start, end).stroke(hue(index), 2.0);
+                line.reveal = reveal;
+                line.start_offset = start_offset;
+                line.end_offset = end_offset;
+                if let Some(dash) = shapes::dash(index) {
+                    line.line_dash = dash;
+                    line.dash_offset = 1.5;
+                }
+                let line = match index % 3 {
+                    0 => line,
+                    1 => line
+                        .start_tip(
+                            scenery_2d::Circle::new(3.0)
+                                .fill(hue(index + 1)),
+                        )
+                        .end_tip(
+                            Triangle::new(size, angle)
+                                .radius(1.5)
+                                .fill(hue(index + 2)),
+                        ),
+                    _ => line.end_tip(
+                        Chevron::new(size, angle)
+                            .stroke(Color::WHITE, 1.5),
+                    ),
+                };
+                world.add(line);
+            }
+            1 => {
+                let shape = world.add(
+                    Triangle::new(size, angle)
+                        .radius((index % 3) as f64)
+                        .fill(hue(index))
+                        .stroke(Color::BLACK, 1.0),
+                );
+                *world.transform_mut(shape).unwrap() = placed;
+            }
+            2 => {
+                let shape = world.add(
+                    Chevron::new(size, angle).stroke(hue(index), 2.0),
+                );
+                *world.transform_mut(shape).unwrap() = Transform {
+                    scale: 1.0,
+                    ..placed
+                };
+            }
+            _ => {
+                let (start, end) = shapes::points(index);
+                let mut geometry = kurbo::BezPath::new();
+                geometry.move_to(start);
+                geometry.line_to((start.0, end.1));
+                geometry.line_to(end);
+                let mut path =
+                    Path::new(geometry).stroke(hue(index), 1.5);
+                path.start = 0.1;
+                path.end = if index % 2 == 0 { 1.0 } else { 0.7 };
+                let path = world.add(path);
+                *world.transform_mut(path).unwrap() = placed;
+            }
+        }
+    }
+    world.update();
+    let mut list = DisplayList::new();
+    scenery_2d::Painter::default().paint(&world, NEW_VIEW, &mut list);
+    format!("{:?}", list.items().collect::<Vec<_>>())
+}
+
+#[test]
+fn lines_tips_wedges_paths_and_the_camera_paint_the_same() {
+    let old = old_shapes(240);
+    let new = new_shapes(240);
+    for item in ["Segment {", "Outline {", "Path {", "Circle {"] {
+        assert!(old.contains(item), "the frame draws a {item}");
+    }
+    if old != new {
+        let at = old
+            .bytes()
+            .zip(new.bytes())
+            .position(|(a, b)| a != b)
+            .unwrap_or(old.len().min(new.len()));
+        let from = at.saturating_sub(300);
+        panic!(
+            "frames differ at byte {at}:\n old: …{}\n new: …{}",
+            &old[from..(at + 200).min(old.len())],
+            &new[from..(at + 200).min(new.len())],
+        );
+    }
+}

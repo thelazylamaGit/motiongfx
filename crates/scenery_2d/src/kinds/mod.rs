@@ -1,12 +1,20 @@
 //! The kinds of object a world holds, and how each is stored.
 
+mod chevron;
 mod circle;
 mod group;
+mod line;
+mod path;
 mod rectangle;
+mod triangle;
 
+pub use chevron::Chevron;
 pub use circle::Circle;
 pub use group::Group;
+pub use line::{Line, LineTip};
+pub use path::Path;
 pub use rectangle::{Rectangle, anchor};
+pub use triangle::Triangle;
 
 use crate::storage::Table;
 
@@ -14,49 +22,57 @@ use crate::storage::Table;
 /// [`Rectangle`]. Implemented by this crate's kinds only, for now.
 pub trait Kind: sealed::Stored {}
 
-/// Which table, and which row of it, draws a node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Draws {
-    /// A group: nothing of its own, only its children.
-    Nothing,
-    Rectangle(u32),
-    Circle(u32),
-}
+/// Declares every drawable kind once: which table holds it and what a node
+/// drawing it records, with the bookkeeping across all tables.
+macro_rules! kinds {
+    ($($kind:ident in $table:ident),* $(,)?) => {
+        /// Which table, and which row of it, draws a node.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Draws {
+            /// A group: nothing of its own, only its children.
+            Nothing,
+            $($kind(u32),)*
+        }
 
-/// Every kind's table.
-#[derive(Debug, Default, Clone)]
-pub struct Kinds {
-    pub rectangles: Table<Rectangle>,
-    pub circles: Table<Circle>,
-}
+        /// Every kind's table.
+        #[derive(Debug, Default, Clone)]
+        pub struct Kinds {
+            $(pub $table: Table<$kind>,)*
+        }
 
-impl Kinds {
-    /// Removes the row `draws` names. Returns the node slot whose row
-    /// moved into its place, and that row, so the node can be told.
-    pub fn remove(&mut self, draws: Draws) -> Option<(u32, Draws)> {
-        match draws {
-            Draws::Nothing => None,
-            Draws::Rectangle(row) => {
-                let (_, moved) = self.rectangles.swap_remove(row);
-                moved.map(|node| (node, Draws::Rectangle(row)))
+        impl Kinds {
+            /// Removes the row `draws` names. Returns the node slot whose
+            /// row moved into its place, and that row, so the node can be
+            /// told.
+            pub fn remove(&mut self, draws: Draws) -> Option<(u32, Draws)> {
+                match draws {
+                    Draws::Nothing => None,
+                    $(Draws::$kind(row) => {
+                        let (_, moved) = self.$table.swap_remove(row);
+                        moved.map(|node| (node, Draws::$kind(row)))
+                    })*
+                }
             }
-            Draws::Circle(row) => {
-                let (_, moved) = self.circles.swap_remove(row);
-                moved.map(|node| (node, Draws::Circle(row)))
+
+            pub fn any_changed(&self) -> bool {
+                false $(|| self.$table.changes().any())*
+            }
+
+            pub fn clear_changes(&mut self) {
+                $(self.$table.clear_changes();)*
             }
         }
-    }
-
-    pub fn any_changed(&self) -> bool {
-        self.rectangles.changes().any()
-            || self.circles.changes().any()
-    }
-
-    pub fn clear_changes(&mut self) {
-        self.rectangles.clear_changes();
-        self.circles.clear_changes();
-    }
+    };
 }
+
+kinds!(
+    Rectangle in rectangles,
+    Circle in circles,
+    Triangle in triangles,
+    Chevron in chevrons,
+    Path in paths,
+    Line in lines,
+);
 
 mod sealed {
     use super::{Draws, Kinds};

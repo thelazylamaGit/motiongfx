@@ -84,6 +84,7 @@ impl Tree {
     /// Removes the node in `row`, moving the last row into its place;
     /// owners of other columns do the same. Its children must already be
     /// gone. Returns the slot of the node that moved, if one did.
+    #[inline]
     pub fn swap_remove(&mut self, row: u32) -> Option<u32> {
         let r = row as usize;
         let slot = self.slot[r];
@@ -91,7 +92,7 @@ impl Tree {
             self.links[slot as usize].children.first, NONE,
             "a node is removed after its children"
         );
-        self.unlink(slot, self.parent[r]);
+        self.unlink(slot, self.parent(row));
         self.slots.remove(slot);
         self.slot.swap_remove(r);
         self.parent.swap_remove(r);
@@ -137,7 +138,7 @@ impl Tree {
             if slot == ancestor {
                 return true;
             }
-            current = self.parent[self.row_of(slot) as usize];
+            current = self.parent(self.row_of(slot));
         }
         false
     }
@@ -146,7 +147,7 @@ impl Tree {
     /// siblings. The caller has checked this makes no cycle.
     pub fn set_parent(&mut self, row: u32, parent: Option<u32>) {
         let slot = self.slot[row as usize];
-        self.unlink(slot, self.parent[row as usize]);
+        self.unlink(slot, self.parent(row));
         self.parent[row as usize] = parent;
         self.append(slot, parent);
         self.stale = true;
@@ -154,7 +155,7 @@ impl Tree {
 
     /// Draws the node in `row` after its current siblings.
     pub fn raise(&mut self, row: u32) {
-        self.set_parent(row, self.parent[row as usize]);
+        self.set_parent(row, self.parent(row));
     }
 
     /// Whether the node in `row` has children.
@@ -231,7 +232,7 @@ impl Tree {
         // Children come after their parent, so walking backwards adds
         // each finished subtree to its parent's.
         for &row in self.order.iter().rev() {
-            if let Some(parent) = self.parent[row as usize] {
+            if let Some(parent) = self.parent(row) {
                 let len = self.runs[row as usize].len;
                 self.runs[self.slots.row_of(parent) as usize].len +=
                     len;

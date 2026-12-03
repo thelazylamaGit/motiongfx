@@ -40,6 +40,7 @@ impl RowSet {
 
     /// Mirrors a table's `swap_remove(row)`, where `last` was its last
     /// row: `row` leaves the set, and `last` becomes `row` if it was in it.
+    #[inline]
     pub fn swap_remove(&mut self, row: u32, last: u32) {
         let moved = self.take(last);
         self.take(row);

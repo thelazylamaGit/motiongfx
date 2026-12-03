@@ -36,6 +36,7 @@ impl<T> Table<T> {
 
     /// Removes `row`, moving the last row into its place. Returns the
     /// value and, when a row moved, the node slot whose row is now `row`.
+    #[inline]
     pub fn swap_remove(&mut self, row: u32) -> (T, Option<u32>) {
         let value = self.rows.swap_remove(row as usize);
         self.nodes.swap_remove(row as usize);

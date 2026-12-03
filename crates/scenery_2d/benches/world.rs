@@ -20,7 +20,8 @@ use criterion::{
 use kurbo::{Affine, Size};
 use peniko::Color;
 use scenery_2d::{
-    Circle, Group, NodeId, Painter, Rectangle, Transform, View, World,
+    Chevron, Circle, Group, Line, NodeId, Painter, Path, Rectangle,
+    Transform, Triangle, View, World,
 };
 use scenery_render::DisplayList;
 
@@ -211,18 +212,22 @@ fn bench_active(c: &mut Criterion) {
     // A seek across 1k lifetimes, there and back.
     group.bench_function("seek/1000_of_10000", |b| {
         b.iter(|| {
-            for active in [false, true] {
-                for &id in ids.iter().step_by(10) {
-                    world.set_active(id, active);
-                }
-                world.update();
+            for &id in ids.iter().step_by(10) {
+                world.hide(id);
             }
+            world.update();
+            for &id in ids.iter().step_by(10) {
+                world.show(id);
+            }
+            world.update();
         });
     });
     // 1% active, every hundredth object: compare with `paint/flat/1000`.
     let (mut world, ids) = flat(100_000);
     for (index, &id) in ids.iter().enumerate() {
-        world.set_active(id, index % 100 == 0);
+        if index % 100 != 0 {
+            world.hide(id);
+        }
     }
     world.update();
     let mut list = DisplayList::new();
@@ -237,7 +242,11 @@ fn bench_active(c: &mut Criterion) {
     // The same 1% added together, so their rows sit side by side, as a
     // timeline section's objects usually do.
     for (index, &id) in ids.iter().enumerate() {
-        world.set_active(id, index < 1_000);
+        if index < 1_000 {
+            world.show(id);
+        } else {
+            world.hide(id);
+        }
     }
     world.update();
     group.bench_function("paint/1000_adjacent_of_100000", |b| {
@@ -253,18 +262,22 @@ fn bench_active(c: &mut Criterion) {
 fn sizes() {
     let node = size_of::<Transform>()       // local
         + size_of::<f64>()                  // opacity
-        + 2 * size_of::<Affine>()           // inherited, world
-        + size_of::<f64>()                  // inherited opacity
+        + size_of::<Affine>()               // world
+        + size_of::<f64>()                  // total opacity
         + 8                                 // which table and row
-        + 1                                 // active
+        + 1                                 // shown
         + 4 + 8                             // tree: slot, parent
         + 16                                // tree: sibling and child links
         + 8                                 // slot entry
         + 4; // drawing order
     eprintln!(
-        "sizes: node columns {node} B (+2 change bits); Rectangle {} B (+4 B node link); Circle {} B (+4 B)",
+        "sizes: node columns {node} B (+2 change bits); per kind, +4 B node link each: Rectangle {} B, Circle {} B, Triangle {} B, Chevron {} B, Path {} B, Line {} B",
         size_of::<Rectangle>(),
         size_of::<Circle>(),
+        size_of::<Triangle>(),
+        size_of::<Chevron>(),
+        size_of::<Path>(),
+        size_of::<Line>(),
     );
 }
 

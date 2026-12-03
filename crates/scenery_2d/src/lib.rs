@@ -28,13 +28,19 @@
 //! ```
 #![warn(missing_docs)]
 
+mod camera;
+mod geometry;
 mod kinds;
 mod paint;
 mod storage;
 mod transform;
 mod world;
 
-pub use kinds::{Circle, Group, Kind, Rectangle, anchor};
+pub use camera::Camera;
+pub use kinds::{
+    Chevron, Circle, Group, Kind, Line, LineTip, Path, Rectangle,
+    Triangle, anchor,
+};
 pub use paint::{Painter, View};
 pub use storage::Id;
 pub use transform::Transform;
