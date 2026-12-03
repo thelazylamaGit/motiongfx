@@ -38,7 +38,7 @@ cargo run -p vello_winit_example --example sorting
 ```
 
 With the `zgui` feature, the examples that open `Window` run in the
-[zgui editor](../../crates/zgui_editor/README.md) instead of the winit preview
+[zgui editor](../../../../Scenery/crates/zgui_editor/README.md) instead of the winit preview
 (the `VelloDemo` ones always use winit):
 
 ```sh

@@ -24,26 +24,21 @@ motiongfx_interp = { version = "0.5.0", path = "crates/motiongfx_interp", defaul
 motiongfx_scene = { version = "0.5.0", path = "crates/motiongfx_scene", default-features = false }
 scenery_motiongfx = { version = "0.5.0", path = "crates/scenery_motiongfx" }
 motiongfx_2d = { version = "0.5.0", path = "crates/motiongfx_2d" }
-scenery_audio = { version = "0.5.0", path = "crates/scenery_audio", default-features = false }
-scenery_2d = { version = "0.5.0", path = "crates/scenery_2d" }
-scenery_text = { version = "0.5.0", path = "crates/scenery_text" }
-scenery_render = { version = "0.5.0", path = "crates/scenery_render" }
-scenery_render_vello = { version = "0.5.0", path = "crates/scenery_render_vello" }
-scenery_render_vello_cpu = { version = "0.5.0", path = "crates/scenery_render_vello_cpu" }
-scenery_render_wgpu = { version = "0.5.0", path = "crates/scenery_render_wgpu" }
-scenery_player = { version = "0.5.0", path = "crates/scenery_player" }
 bevy_motiongfx = { version = "0.5.0", path = "crates/bevy_motiongfx", default-features = false }
 peniko_motiongfx = { version = "0.5.0", path = "crates/peniko_motiongfx", default-features = false }
-zgui_editor = { version = "0.5.0", path = "crates/zgui_editor" }
 
-# zgui, from a local checkout of the fork next to this repository
-# (`../../zgui`), which adds the `SurfaceRenderer` hooks the editor uses.
-zgui = { path = "../../zgui/crates/zgui" }
-zgui-ui = { path = "../../zgui/crates/zgui-ui" }
-zgui-ui-icons = { path = "../../zgui/crates/zgui-ui-icons" }
-zgui-ui-primitives = { path = "../../zgui/crates/zgui-ui-primitives" }
-zgui-platform-headless = { path = "../../zgui/crates/zgui-platform-headless" }
-zgui-ui-tokens = { path = "../../zgui/crates/zgui-ui-tokens" }
+# Scenery, from a checkout next to this one (`../../Scenery`): the world,
+# renderers, audio, the player and the zgui editor. Scenery depends on no
+# MotionGfx crate.
+scenery_audio = { version = "0.1.0", path = "../../Scenery/crates/scenery_audio", default-features = false }
+scenery_2d = { version = "0.1.0", path = "../../Scenery/crates/scenery_2d" }
+scenery_text = { version = "0.1.0", path = "../../Scenery/crates/scenery_text" }
+scenery_render = { version = "0.1.0", path = "../../Scenery/crates/scenery_render" }
+scenery_render_vello = { version = "0.1.0", path = "../../Scenery/crates/scenery_render_vello" }
+scenery_render_vello_cpu = { version = "0.1.0", path = "../../Scenery/crates/scenery_render_vello_cpu" }
+scenery_render_wgpu = { version = "0.1.0", path = "../../Scenery/crates/scenery_render_wgpu" }
+scenery_player = { version = "0.1.0", path = "../../Scenery/crates/scenery_player" }
+zgui_editor = { version = "0.1.0", path = "../../Scenery/crates/zgui_editor" }
 
 # bevy
 bevy = { version = "0.20", default-features = false }

@@ -24,9 +24,9 @@ is the reference for working usage.
   `scenery_render` owns the paint sink, the display list and the `Movie`
   players show, and the `scenery_render_*` crates the backends;
   `scenery_player` (the lightweight player) and `zgui_editor` play any
-  `Movie`. No Scenery crate depends on MotionGfx, so they can move to their
-  own repository; `motiongfx_2d`'s `PaintedScene` makes a compiled canvas a
-  `Movie`. See [the implemented separation](docs/backend-separation.md).
+  `Movie`. The Scenery crates live in their own repository, checked out at
+  `../../Scenery`, and depend on no MotionGfx crate; `motiongfx_2d`'s
+  `PaintedScene` makes a compiled canvas a `Movie`. See [the implemented separation](docs/backend-separation.md).
 - Prefer explicit object creation and understandable animated properties.
   Short examples must still describe their objects, math, and animation; hiding
   a whole demonstration behind an example-specific binding is not an API gain.
@@ -84,21 +84,23 @@ duplicating them.
 
 Build and test only the crates below. Never run workspace-wide commands
 (`--workspace`). The Bevy crates (`bevy_motiongfx`, `bevy_examples`) are
-excluded from the workspace and are outside this work.
+excluded from the workspace and are outside this work. The Scenery crates
+come from the checkout at `../../Scenery` and are verified there (its
+AGENTS.md); a change here that needs a Scenery API change runs both.
 
 ```sh
-P="-p scenery_text -p scenery_2d -p scenery_motiongfx -p motiongfx_2d -p scenery_audio -p scenery_render -p scenery_render_vello -p scenery_render_vello_cpu -p scenery_render_wgpu -p scenery_player -p vello_winit_example -p zgui_editor"
+P="-p scenery_motiongfx -p motiongfx_2d -p vello_winit_example"
 cargo test $P --all-targets
-cargo test -p scenery_text -p scenery_2d -p scenery_motiongfx -p motiongfx_2d -p scenery_audio -p scenery_render -p scenery_render_vello -p scenery_render_vello_cpu -p scenery_render_wgpu -p scenery_player -p zgui_editor --doc
+cargo test -p scenery_motiongfx -p motiongfx_2d --doc
 cargo clippy $P --all-targets -- -D warnings
 cargo fmt $P -- --check
-# Every audio backend and the host's audio feature:
-cargo test -p scenery_audio -p scenery_motiongfx -p scenery_player -p zgui_editor --all-features --all-targets
-cargo clippy -p scenery_audio -p scenery_motiongfx -p scenery_player -p zgui_editor -p vello_winit_example --all-features --all-targets -- -D warnings
+# Every audio backend and the examples in the zgui editor:
+cargo test $P --all-features --all-targets
+cargo clippy $P --all-features --all-targets -- -D warnings
 # Independent and individually enabled audio backends:
-cargo test -p scenery_audio -p scenery_motiongfx --no-default-features --all-targets
+cargo test -p scenery_motiongfx --no-default-features --all-targets
 for F in fundsp rustysynth symphonia cpal; do
-  cargo test -p scenery_audio -p scenery_motiongfx --no-default-features --features scenery_audio/$F,scenery_motiongfx/$F --all-targets
+  cargo test -p scenery_motiongfx --no-default-features --features $F --all-targets
 done
 ```
 
@@ -110,8 +112,8 @@ and clippy core with `--features diagnostics`.
 cargo test -p motiongfx -p motiongfx_interp -p peniko_motiongfx --all-targets
 cargo check -p motiongfx --no-default-features
 cargo clippy -p motiongfx -p motiongfx_interp -p peniko_motiongfx --all-targets --features diagnostics -- -D warnings
-cargo doc -p scenery_audio -p scenery_motiongfx --no-deps
-cargo doc -p scenery_audio -p scenery_motiongfx --all-features --no-deps
+cargo doc -p scenery_motiongfx --no-deps
+cargo doc -p scenery_motiongfx --all-features --no-deps
 ```
 
 Put meaningful engine/API tests in crate tests. Every example has a headless

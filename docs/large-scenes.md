@@ -35,7 +35,7 @@ Keep the authoring vocabulary (`.to`, `.over`, `.ease`, `.interrupt`,
 | Sampling: `queue_actions` checks every sequence of the track each frame | every (object, field) ever animated | [timeline.rs](../crates/motiongfx/src/timeline.rs) |
 | One heap-allocated closure per action (`Box<dyn Action<T>>`), plus its table entries | every animated change | [action.rs](../crates/motiongfx/src/action.rs) |
 | Building one `Animation` tree per change | every animated change | authoring |
-| Vello encodes every shape as a path, every frame | shapes drawn | [vello.rs](../crates/scenery_render/src/vello.rs) |
+| Vello encodes every shape as a path, every frame | shapes drawn | [vello.rs](../../../Scenery/crates/scenery_render_vello/src/lib.rs) |
 
 The sorting example creates several actions per comparison. At 64 bars
 that's fine (6.7 µs per sample, measured). A 100k-bar merge sort makes about

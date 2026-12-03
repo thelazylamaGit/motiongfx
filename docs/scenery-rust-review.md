@@ -107,7 +107,7 @@ Keep a single subtree as a slice, and remove the propagation inline hint.
 The iterator preserves order and repeated overlaps; it does not collect or
 clone data. Existing randomized tests compare sparse updates with a full
 recomputation after writes, removals and reparenting. See
-[instruction counts and controlled experiments](scenery-2d.md#follow-up-cause-and-fix-of-the-non-text-regressions).
+[instruction counts and controlled experiments](../../../Scenery/docs/scenery-2d.md#follow-up-cause-and-fix-of-the-non-text-regressions).
 
 ## Consider
 

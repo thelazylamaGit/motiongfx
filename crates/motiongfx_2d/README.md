@@ -235,7 +235,7 @@ as `1 / scale` during rendering. This matches the reference's frame-size
 interpolation. There is one scale value, rather than independent zoom and
 frame-scale properties that could conflict.
 
-Text uses real font shaping through [scenery_text](../scenery_text/README.md)
+Text uses real font shaping through [scenery_text](../../../../Scenery/crates/scenery_text/README.md)
 and Vello glyph runs. Fira Sans is embedded by default; `.font_family("...")`
 selects a registered family. `TextStyle` shares font/layout/paint inputs just
 like explicit setters. `font_weight` accepts numeric values or `FontWeight`
@@ -317,7 +317,7 @@ visible text render. Selection ranges themselves are fixed after preparation;
 the range comparison is conservative, including for renderer reuse. It does not
 repeat substring searches or reshape text for color/transform animation. We are
 leaving this mechanism in place until dynamic text effects justify revisiting
-it. See [text caching](../../docs/text-caching.md) for costs and rationale.
+it. See [text caching](../../../../Scenery/docs/text-caching.md) for costs and rationale.
 
 `Scene::compile` consumes the scene, builds a MotionGfx timeline and
 bakes its targets. `CompiledScene::sample` uses the existing MotionGfx sampler;

@@ -41,7 +41,7 @@ instructions to build them.
 | Shared reactivity between timeline and UI | No. The timeline keeps authoring's prepared `BindingPlan`. A future UI picks a fine-grained system (`reactive_graph` is the lead candidate). |
 | Middle 2D layer (`motiongfx_2d`) | Removed. Explicit integration crates instead. |
 | Naming | `motiongfx_*` for crates that work with any world; `scenery_*` for the framework; `scenery_motiongfx*` for the integration. |
-| World storage | Built for motion graphics and timelines: a node table (hierarchy, transform, opacity, draw order) as columns, one dense table of structs per kind, typed generational IDs, change bits per row. Designed and measured in [scenery-2d.md](scenery-2d.md). Simulations that step forward work but don't drive the design; games and open-ended simulations are better served by an ECS (Bevy, or a separate crate). |
+| World storage | Built for motion graphics and timelines: a node table (hierarchy, transform, opacity, draw order) as columns, one dense table of structs per kind, typed generational IDs, change bits per row. Designed and measured in [scenery-2d.md](../../../Scenery/docs/scenery-2d.md). Simulations that step forward work but don't drive the design; games and open-ended simulations are better served by an ECS (Bevy, or a separate crate). |
 | Parallelism | Data parallelism inside fixed pipeline stages, behind a feature. No system scheduler. |
 | Adding and removing objects | Supported in the world and on the timeline (lifetimes that respawn on seek). |
 | Inline reactive fields | Integration-owned builders use existing typed `Input` / `ObjectDefinition` preparation. Scenery objects stay plain data. Import the appropriate prelude to retain `Circle::new(radius.map(..)).fill(RED)`. No shared `IntoField` extension machinery. |
@@ -208,7 +208,7 @@ sorting bench before and after.
 ## The canvas world (`scenery_2d`)
 
 The storage design itself, with its open questions and measurements, is
-in [scenery-2d.md](scenery-2d.md); where the two differ, that document
+in [scenery-2d.md](../../../Scenery/docs/scenery-2d.md); where the two differ, that document
 wins. This section keeps the reasoning that led to it.
 
 ### Three layers of storage
@@ -759,10 +759,10 @@ kind with no node tree and no removal, so building on it would mean doing
 the work twice.
 
 Phases 1–3 are done (commits `9abe592`, `b7d1f2e`, `4808732`), as are
-5b (the clip index, `efa8006`) and 7 ([render.md](render.md): the display
+5b (the clip index, `efa8006`) and 7 ([render.md](../../../Scenery/docs/render.md): the display
 list, its backends, and the wgpu backend as both hosts' default). Phase 8
 storage and Text are implemented; remaining exit criteria and measurements
-are in [scenery-2d.md](scenery-2d.md). Per-glyph colours, transforms and
+are in [scenery-2d.md](../../../Scenery/docs/scenery-2d.md). Per-glyph colours, transforms and
 stroked glyph runs are done (`9f87289`); step 0 measures text painting below
 `motiongfx_2d`. The follow-up removed the non-text update/churn regressions;
 all measured non-text cases now meet the pre-Text baseline. See the
@@ -780,7 +780,7 @@ independent of it and can come in any order.
 | 5b | C1: sample only clips near the playhead ([large-scenes.md](large-scenes.md#c1-sample-only-clips-near-the-playhead-most-important)) | `motiongfx` | Instruction counts at 1k/10k/100k sparse sequences stay flat for frame steps; dense scenes and random seeks no slower; randomised seek tests |
 | 6 | Crate seams that match the future split | text, host, audio | `motiongfx_text` no longer depends on `motiongfx_interp` (its `Interpolation` impls move to `motiongfx_2d` with a local marker); `scenery_player` keeps window and loop separate from playback; `motiongfx_audio` keeps its timeline events in one module so the engine needs no authoring |
 | 7 | `scenery_render`, replacing `vello_motiongfx`: display list with per-kind instance slices, `vello_motiongfx`'s drawing as the Vello pipeline, instanced pipelines for rects, circles and capped lines, one colour convention, GPU timestamps, Vello-only mode. A small adapter on the MotionGfx side walks `Canvas` into the display list; hosts and `zgui_editor` draw through it | `scenery_render`, adapter | No MotionGfx dependency in `scenery_render`; every example draws through it; CPU and GPU frame times on 10k shapes and on pipeline-alternating scenes, Vello-only vs instanced; image comparisons; default decided and recorded |
-| 8 | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; Integration-owned inline-input builders checked for inference and errors; no Scenery extension hooks. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
+| 8 | Storage built as the real `scenery_2d` crate and measured; decision record in [scenery-2d.md](../../../Scenery/docs/scenery-2d.md) | `scenery_2d` and its benches | Measured: storage layouts, sampling writes, instance gathering into phase 7's slices, add/remove/seek, a cephal pass over 10k nodes, parallel stages; Integration-owned inline-input builders checked for inference and errors; no Scenery extension hooks. Settled: how animated fields map onto columns (a newtype per column vs a struct per kind with hot and cold groups, for speed and for how lenses address them); morphing between kinds (a square into a circle) through a shared path form; hierarchy reordering cost for timeline patterns (lifetimes respawning on seek, reparenting); the 2D-specific parts kept apart from the machinery a future `scenery_3d` would share |
 
 ### The split and after
 

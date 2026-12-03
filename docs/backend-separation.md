@@ -122,7 +122,7 @@ selection-span mapping belong to its text rows and are refreshed by
 `World::update`; the font system is allocated only when needed. The painter
 reads that layout and emits glyph runs with per-glyph colours and transforms,
 and an optional outline pass. Backend recorders split runs as required by
-their glyph APIs. See [scenery-2d.md](scenery-2d.md) for decisions and counts.
+their glyph APIs. See [scenery-2d.md](../../../Scenery/docs/scenery-2d.md) for decisions and counts.
 
 The examples still author with `motiongfx_2d` and reach the hosts through
 `PaintedScene`; this standalone world has not yet replaced that authoring
@@ -157,7 +157,8 @@ compiled scene's `score`; the hosts take that score through
 ## Repository split
 
 Dependencies run one way, from MotionGfx to Scenery, so the Scenery crates
-can live in their own repository:
+live in their own repository, checked out next to this one at
+`../../Scenery` (moved after `2867adc`; their earlier history is here):
 
 | Scenery repository | MotionGfx repository |
 | --- | --- |

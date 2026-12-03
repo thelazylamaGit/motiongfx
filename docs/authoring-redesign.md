@@ -39,7 +39,7 @@ it as each step lands.
 8. **Marker times come from core**: markers lower to core cues, shifted by
    the same combinator code as clips. `animation.marker(name)` returns their
    time. (Originally named markers in core; generalised to cues on
-   2026-11-17 so events share the mechanism; see [audio.md](audio.md).)
+   2026-11-17 so events share the mechanism; see [audio.md](../../../Scenery/docs/audio.md).)
 9. **No `Sequence`, callbacks or `animate!`.** See "Removed APIs".
 
 ```rust

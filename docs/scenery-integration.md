@@ -106,5 +106,5 @@ Next: implement full Scenery handles and builders, node-field sources,
 selection queries and world update/lifetime hooks; port graphics with parity
 and authoring measurements; then split windowing from timeline controls,
 move the editor and examples, and add a Scenery-only simulation. Phase 8's
-open M7/morphing/gathering questions are recorded in [scenery-2d.md](scenery-2d.md).
+open M7/morphing/gathering questions are recorded in [scenery-2d.md](../../../Scenery/docs/scenery-2d.md).
 No window was visually checked and no audio was heard during this milestone.

@@ -31,12 +31,12 @@ engine, build a complete editor, or introduce ECS.
 | [`scenery_motiongfx`](../crates/scenery_motiongfx/README.md) | Shared `Scene<M>`/`CompiledScene<M>` lifecycle, registration/property preparation, sequences, signals/computations and native binding/update execution. Optional timeline audio adapters; no window dependency. Graphics migration is pending. |
 | [`motiongfx_2d`](../crates/motiongfx_2d/README.md) | Portable 2D objects/storage, geometry, styles, typed handles, attachments and camera semantics. Uses Kurbo/Peniko directly, not Vello/Winit. |
 | [`peniko_motiongfx`](../crates/peniko_motiongfx/README.md) | Geometry/color interpolation and path-related integration; not a window host or complete scene renderer. |
-| [`scenery_text`](../crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
-| [`scenery_2d`](../crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. Built alongside `motiongfx_2d`; the authoring migration is pending. See [scenery-2d.md](scenery-2d.md). |
-| [`scenery_audio`](../crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations and compiled-scene scores. |
-| [`scenery_render`](../crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. Only the `scenery_motiongfx` integration depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink, and its `PaintedScene` is a compiled scene as a `Movie`. See [render.md](render.md). |
-| [`scenery_player`](../crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
-| [`zgui_editor`](../crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on a local zgui fork checkout (`../../zgui`). The examples use it with their `zgui` feature. |
+| [`scenery_text`](../../../Scenery/crates/scenery_text/README.md) | Shared Parley font/layout contexts, embedded/registered fonts, positioned glyphs, UTF-8 cluster ranges and layout bounds; no scene/window/GPU. |
+| [`scenery_2d`](../../../Scenery/crates/scenery_2d/README.md) | Standalone typed world, node hierarchy, change tracking, shapes and Text with selections. `World::update` owns text layout; its font context is allocated lazily. Its Painter borrows the world and writes any render sink. Built alongside `motiongfx_2d`; the authoring migration is pending. See [scenery-2d.md](../../../Scenery/docs/scenery-2d.md). |
+| [`scenery_audio`](../../../Scenery/crates/scenery_audio/README.md) | Independent sound resources, direct-trigger controller, voices, mixer, neutral timed scores, the clock-driven `Player` and CPAL output. No MotionGfx dependency. `scenery_motiongfx::audio` adds sound animations and compiled-scene scores. |
+| [`scenery_render`](../../../Scenery/crates/scenery_render/README.md) | The `Sink` a frame is painted into and the `DisplayList` that records one (one vector per primitive kind, side tables). Backends are the `scenery_render_*` crates: `_vello` records into a `vello::Scene`, `_vello_cpu` draws on the CPU, `_wgpu` draws instanced (in progress). Also the `Movie` a player shows (duration, background, paint at a time) and the `View` that fits a canvas to pixels. Only the `scenery_motiongfx` integration depends on MotionGfx; `motiongfx_2d`'s `Painter` paints sampled objects into any sink, and its `PaintedScene` is a compiled scene as a `Movie`. See [render.md](../../../Scenery/docs/render.md). |
+| [`scenery_player`](../../../Scenery/crates/scenery_player/README.md) | Plays any `scenery_render::Movie`: native window/GPU setup, resize/DPI handling, playback clock, play/pause and scrubbing controls. These are shared host facilities, not required scene objects. With feature `audio`, `Window::audio(score)` plays a `scenery_audio::Score` from the clock. No MotionGfx dependency. |
+| [`zgui_editor`](../../../Scenery/crates/zgui_editor/README.md) | A zgui editor window with the same `Window` builder: Vello renders the movie into a zgui `SurfaceRenderer` on zgui's own wgpu device, below which zgui widgets give the timeline. Reuses the playback clock and audio sync from `scenery_player`. Depends on a local zgui fork checkout (`../../zgui`). The examples use it with their `zgui` feature. |
 
 The two hosts have different jobs. `scenery_player` is the
 lightweight player: it is what a distributed single animation and the
@@ -64,9 +64,9 @@ Implementation entry points:
   [reactive input registration](../crates/scenery_motiongfx/src/input.rs),
   [shared finalisation/sampling](../crates/scenery_motiongfx/src/scene.rs), and
   [painting](../crates/motiongfx_2d/src/paint/mod.rs) into a
-  [sink](../crates/scenery_render/src/sink.rs).
+  [sink](../../../Scenery/crates/scenery_render/src/sink.rs).
 - [Direct update target borrowing](../crates/motiongfx_2d/src/updates.rs) and
-  [native host](../crates/scenery_player/src/lib.rs).
+  [native host](../../../Scenery/crates/scenery_player/src/lib.rs).
 
 ## Shared model boundary
 
@@ -174,35 +174,8 @@ Per-property spring helpers and explicit field-selector closures are unnecessary
 
 ## Preview startup
 
-Both hosts spend most of their startup building Vello's ~30 compute
-pipelines. Measured on this Windows machine with the `sorting` example,
-release build, three runs each (November 2026):
-
-| | DX12, one thread | DX12, Vello's default threads | Vulkan (warm), one thread | Vulkan (warm), default threads |
-| --- | --- | --- | --- | --- |
-| Winit player: `vello::Renderer::new` | 3.6–4.5 s | 1.42–1.50 s | 17 ms | 6.5–7.8 ms |
-| Editor: first preview frame | 5.5–6.8 s | 3.4–3.5 s | 0.37 s | 0.37 s |
-
-The editor's "one thread" column is its own second Vello renderer; the
-other column is zgui's shared renderer, which uses Vello's default threads.
-A cold Vulkan driver cache added about 0.8 s to the first run.
-
-DX12 is slow because wgpu's DX12 backend compiles each shader with FXC, the
-compiler every Windows machine has; DXC is much faster but is a separate
-`dxcompiler.dll`. Vulkan drivers cache compiled pipelines between runs. So:
-
-- both hosts let Vello compile its pipelines on several threads
-  (`num_init_threads: None`, Vello's default);
-- the editor draws its preview with `scenery_render_wgpu`, borrowing the
-  Vello renderer zgui keeps for each device (`SurfaceRenderCx::with_vello`)
-  rather than making a second one, so Vello compiles once per device and
-  its fixed buffers exist once;
-- the zgui fork tries Vulkan before DX12 on Windows.
-
-The editor's remaining DX12 time before the first frame, about 2 s, is
-spent before the preview first renders: zgui opening its window and device
-and preparing its own pipelines. It hasn't been broken down further. Precompiled shaders (wgpu's passthrough shaders) would avoid FXC but
-don't yet support bind groups on DX12, which Vello's shaders rely on.
+Moved to the Scenery repository with the hosts:
+[Scenery's architecture](../../../Scenery/docs/architecture.md#preview-startup).
 
 ## Signals and computed values: current contract
 
@@ -496,7 +469,7 @@ The current cache keys are compared during rendering, not explicitly invalidated
 by setters. Selection ranges are fixed in the public authoring API; their
 per-render comparison is conservative, including for renderer reuse across
 animations. This implementation remains unchanged for now. See
-[text-caching.md](text-caching.md) for exactly what is checked, why shaping and
+[text-caching.md](../../../Scenery/docs/text-caching.md) for exactly what is checked, why shaping and
 paint associations are cached, and what to revisit with future dynamic effects.
 
 Typed literal/byte-range selections animate fill/opacity without independent draw
@@ -528,7 +501,7 @@ instead of introducing a separate scheduler without a demonstrated need.
 ## Sound events
 
 Sounds are part of the animation, not a host setting; see
-[audio.md](audio.md). Authoring has one generic leaf,
+[audio.md](../../../Scenery/docs/audio.md). Authoring has one generic leaf,
 `event(payload, length)`, for things that aren't property changes. Markers
 and events both lower to core **cues** (numbered points that core's
 combinators shift exactly like clips), so authoring never recomputes

@@ -62,12 +62,12 @@ let track = [
   walkthrough.
 - [`scenery_motiongfx`](crates/scenery_motiongfx): shared typed scene,
   sequence, signal and computed authoring, with optional timeline audio.
-- [`scenery_audio`](crates/scenery_audio): independent sounds, direct triggering,
+- [`scenery_audio`](../../Scenery/crates/scenery_audio): independent sounds, direct triggering,
   voices, mixer and device output.
 - [`motiongfx_2d`](crates/motiongfx_2d): portable 2D objects, styles and geometry.
-- [`scenery_render`](crates/scenery_render): what a frame draws, with the
+- [`scenery_render`](../../Scenery/crates/scenery_render): what a frame draws, with the
   `scenery_render_*` backend crates (Vello, `vello_cpu`, wgpu) that draw it.
-- [`scenery_player`](crates/scenery_player): native preview host.
+- [`scenery_player`](../../Scenery/crates/scenery_player): native preview host.
 - [`bevy_motiongfx`](crates/bevy_motiongfx): the Bevy backend.
 - [Moxie](https://github.com/voxell-tech/moxie): a visual editor for
   MotionGfx.

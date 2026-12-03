@@ -11,7 +11,7 @@ whose `play`/`note` methods produce ordinary `Animation`s, and `score(&compiled)
 which collects them for offline rendering or for `scenery_audio`'s clock-driven `Player`. `fundsp`, `rustysynth`,
 `symphonia` and `cpal` forward Scenery's backend features and enable `audio`.
 There are no default features. Direct triggering and device/mixer ownership
-belong to [scenery_audio](../scenery_audio/README.md).
+belong to [scenery_audio](../../../../Scenery/crates/scenery_audio/README.md).
 
 ```rust
 use motiongfx::prelude::ms;
