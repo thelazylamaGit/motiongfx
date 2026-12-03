@@ -56,13 +56,14 @@ pub struct Line {
 }
 
 /// A shape drawn at one end of a [`Line`], pointing outwards along it.
-/// Styled by the line: in its stroke colour unless given one, with its
-/// opacity, and a chevron with its stroke width, caps and joins. The line
-/// stops at the tip's back edge (at a chevron's point, since a chevron is
-/// open); when the tips don't fit on a short line, both shrink together.
+/// Drawn as part of the line: in its stroke colour and opacity, and a
+/// chevron with its stroke width, caps and joins. The line stops at the
+/// tip's back edge (at a chevron's point, since a chevron is open); when
+/// the tips don't fit on a short line, both shrink together.
 ///
-/// For a tip styled apart from its line, such as an outlined arrowhead,
-/// add a [`Triangle`](crate::Triangle) as a child of the line instead.
+/// For a head styled apart from its line, add a
+/// [`Triangle`](crate::Triangle) as a child of the line, and an
+/// [`end_offset`](Line::end_offset) to stop the line at it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineTip {
     /// What is drawn.
@@ -70,8 +71,6 @@ pub struct LineTip {
     /// How far the tip reaches back from the line's end: a triangle's or
     /// chevron's length, a circle's radius. Canvas units.
     pub size: f64,
-    /// The colour to draw it in; `None` for the line's stroke colour.
-    pub color: Option<Color>,
 }
 
 /// What a [`LineTip`] draws.
@@ -125,21 +124,8 @@ impl LineTip {
         Self::new(TipShape::Chevron { angle }, size)
     }
 
-    /// In `color` rather than the line's stroke colour.
-    #[must_use]
-    pub fn color(self, color: Color) -> Self {
-        Self {
-            color: Some(color),
-            ..self
-        }
-    }
-
     fn new(shape: TipShape, size: f64) -> Self {
-        Self {
-            shape,
-            size,
-            color: None,
-        }
+        Self { shape, size }
     }
 }
 

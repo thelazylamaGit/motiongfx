@@ -133,12 +133,11 @@ fn a_reused_painter_rebuilds_a_reshaped_tip() {
 #[test]
 fn tips_are_styled_by_their_line() {
     let blue = Color::from_rgb8(0, 0, 255);
-    let red = Color::from_rgb8(255, 0, 0);
     let mut world = World::new();
     let line = world.add(
         Line::new((0.0, 0.0), (60.0, 0.0))
             .stroke(blue, 3.0)
-            .start_tip(LineTip::circle(4.0).color(red))
+            .start_tip(LineTip::circle(4.0))
             .end_tip(LineTip::chevron(8.0, 1.0)),
     );
     *world.opacity_mut(line).unwrap() = 0.5;
@@ -148,9 +147,9 @@ fn tips_are_styled_by_their_line() {
     let mut seen = 0;
     for item in list.items() {
         match item {
-            // Its own colour, faded with the line.
+            // The line's colour and opacity.
             Item::Circle { paint, .. } => {
-                assert_eq!(paint.fill, Some(red.with_alpha(0.5)));
+                assert_eq!(paint.fill, Some(blue.with_alpha(0.5)));
                 seen += 1;
             }
             // The line's colour, width, caps and joins.

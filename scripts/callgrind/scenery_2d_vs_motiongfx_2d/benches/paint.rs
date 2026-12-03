@@ -221,15 +221,14 @@ fn old_shapes(count: usize) -> CompiledScene {
                     1 => {
                         scene.add(
                             line.start_tip(
-                                Circle::new(3.0)
-                                    .fill(hue(index + 1)),
+                                Circle::new(3.0).fill(hue(index)),
                             )
                             .end_tip(
                                 Triangle::new()
                                     .size(size)
                                     .angle(angle)
                                     .radius(1.5)
-                                    .fill(hue(index + 2)),
+                                    .fill(hue(index)),
                             ),
                         );
                     }
@@ -324,13 +323,8 @@ fn new_shapes(count: usize) -> scenery_2d::World {
                 let line = match index % 3 {
                     0 => line,
                     1 => line
-                        .start_tip(
-                            LineTip::circle(3.0).color(hue(index + 1)),
-                        )
-                        .end_tip(
-                            LineTip::rounded_triangle(size, angle, 1.5)
-                                .color(hue(index + 2)),
-                        ),
+                        .start_tip(LineTip::circle(3.0))
+                        .end_tip(LineTip::rounded_triangle(size, angle, 1.5)),
                     _ => line.end_tip(LineTip::chevron(size, angle)),
                 };
                 world.add(line);

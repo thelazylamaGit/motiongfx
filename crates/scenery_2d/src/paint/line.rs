@@ -68,7 +68,7 @@ fn tip(
     if tip.size <= 0.0 || frame.determinant() == 0.0 {
         return;
     }
-    let color = tip.color.unwrap_or(line.stroke);
+    let color = line.stroke;
     match tip.shape {
         TipShape::Circle => {
             if let Some(fill) = faded(color, opacity) {
