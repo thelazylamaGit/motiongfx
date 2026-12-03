@@ -42,16 +42,14 @@ impl Outline {
         &entry.as_ref().expect("just filled").outline
     }
 
-    fn triangle<'a>(
-        entry: &'a mut Option<Self>,
-        triangle: &Triangle,
-    ) -> &'a Geometry {
-        let Triangle {
-            size,
-            angle,
-            radius,
-            ..
-        } = *triangle;
+    /// The outline of a triangle `size` long, opening at `angle`, with
+    /// corners rounded by `radius`.
+    pub fn triangle(
+        entry: &mut Option<Self>,
+        size: f64,
+        angle: f64,
+        radius: f64,
+    ) -> &Geometry {
         Self::get(
             entry,
             OutlineShape::Triangle {
@@ -68,11 +66,12 @@ impl Outline {
         )
     }
 
-    fn chevron<'a>(
-        entry: &'a mut Option<Self>,
-        chevron: &Chevron,
-    ) -> &'a Geometry {
-        let Chevron { size, angle, .. } = *chevron;
+    /// The outline of a chevron `size` long, opening at `angle`.
+    pub fn chevron(
+        entry: &mut Option<Self>,
+        size: f64,
+        angle: f64,
+    ) -> &Geometry {
         Self::get(
             entry,
             OutlineShape::Chevron { size, angle },
@@ -83,6 +82,12 @@ impl Outline {
             },
         )
     }
+}
+
+/// `color` with `opacity` applied, if it would show.
+pub(super) fn faded(color: Color, opacity: f32) -> Option<Color> {
+    let alpha = color.components[3] * opacity;
+    (alpha > 0.0).then(|| color.with_alpha(alpha))
 }
 
 /// `color` with `opacity` applied, if an outline `width` wide would show.
@@ -117,9 +122,7 @@ fn stroke_paint(
     })
 }
 
-// Inlined into the walk: the commonest shapes. Line tips call `circle`
-// too, which otherwise stops it being inlined there.
-#[inline(always)]
+#[inline]
 pub(super) fn rectangle(
     sink: &mut impl Sink,
     rectangle: &Rectangle,
@@ -152,7 +155,7 @@ pub(super) fn rectangle(
     );
 }
 
-#[inline(always)]
+#[inline]
 pub(super) fn circle(
     sink: &mut impl Sink,
     circle: &Circle,
@@ -170,11 +173,7 @@ pub(super) fn circle(
     let stroke = visible(circle.stroke, circle.stroke_width, opacity)
         .map(|color| (Stroke::new(circle.stroke_width), color));
     let paint = Paint {
-        fill: (circle.fill.components[3] > 0.0).then(|| {
-            circle
-                .fill
-                .with_alpha(circle.fill.components[3] * opacity)
-        }),
+        fill: faded(circle.fill, opacity),
         stroke: stroke_paint(stroke.as_ref()),
     };
     if !paint.is_empty() {
@@ -219,15 +218,16 @@ pub(super) fn triangle(
         opacity,
     );
     let paint = Paint {
-        fill: (triangle.fill.components[3] > 0.0).then(|| {
-            triangle
-                .fill
-                .with_alpha(triangle.fill.components[3] * opacity)
-        }),
+        fill: faded(triangle.fill, opacity),
         stroke: stroke_paint(stroke.as_ref()),
     };
     if !paint.is_empty() {
-        let outline = Outline::triangle(outline, triangle);
+        let outline = Outline::triangle(
+            outline,
+            triangle.size,
+            triangle.angle,
+            triangle.radius,
+        );
         sink.outline(transform, outline.elements(), paint);
     }
 }
@@ -254,7 +254,8 @@ pub(super) fn chevron(
     ) else {
         return;
     };
-    let outline = Outline::chevron(outline, chevron);
+    let outline =
+        Outline::chevron(outline, chevron.size, chevron.angle);
     sink.outline(
         transform,
         outline.elements(),

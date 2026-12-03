@@ -5,8 +5,6 @@ use std::sync::Arc;
 use kurbo::{Cap, Join, Point};
 use peniko::Color;
 
-use super::{Chevron, Circle, Triangle};
-
 /// A straight stroke between two points of its node's space (y up). Its
 /// node's transform moves the points; the stroke width and tips keep
 /// their size.
@@ -14,14 +12,16 @@ use super::{Chevron, Circle, Triangle};
 /// # Examples
 ///
 /// ```
-/// use scenery_2d::{Line, LineTip, Triangle, World};
+/// use scenery_2d::{Line, LineTip, World};
 ///
 /// let mut world = World::new();
 /// let arrow = world.add(
-///     Line::new((0.0, 0.0), (100.0, 0.0)).end_tip(Triangle::new(12.0, 0.8)),
+///     Line::new((0.0, 0.0), (100.0, 0.0))
+///         .stroke(peniko::Color::WHITE, 2.0)
+///         .end_tip(LineTip::triangle(12.0, 0.8)),
 /// );
 /// // Tips are part of the line, so they animate through it.
-/// if let Some(LineTip::Triangle(head)) = &mut world[arrow].end_tip {
+/// if let Some(head) = &mut world[arrow].end_tip {
 ///     head.size = 16.0;
 /// }
 /// ```
@@ -55,35 +55,91 @@ pub struct Line {
     pub end_tip: Option<LineTip>,
 }
 
-/// A shape drawn at one end of a [`Line`], pointing outwards along it. It
-/// takes the line's opacity, and the line stops at its back edge (at a
-/// chevron's point, since a chevron is open); when the tips don't fit on
-/// a short line, both shrink together.
-#[derive(Clone, Debug, PartialEq)]
-pub enum LineTip {
+/// A shape drawn at one end of a [`Line`], pointing outwards along it.
+/// Styled by the line: in its stroke colour unless given one, with its
+/// opacity, and a chevron with its stroke width, caps and joins. The line
+/// stops at the tip's back edge (at a chevron's point, since a chevron is
+/// open); when the tips don't fit on a short line, both shrink together.
+///
+/// For a tip styled apart from its line, such as an outlined arrowhead,
+/// add a [`Triangle`](crate::Triangle) as a child of the line instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineTip {
+    /// What is drawn.
+    pub shape: TipShape,
+    /// How far the tip reaches back from the line's end: a triangle's or
+    /// chevron's length, a circle's radius. Canvas units.
+    pub size: f64,
+    /// The colour to draw it in; `None` for the line's stroke colour.
+    pub color: Option<Color>,
+}
+
+/// What a [`LineTip`] draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TipShape {
     /// A dot centred on the end.
-    Circle(Circle),
+    Circle,
     /// A filled arrowhead with its point on the end.
-    Triangle(Triangle),
-    /// An open arrowhead with its point on the end.
-    Chevron(Chevron),
+    Triangle {
+        /// The angle between its sides at the point, in radians: between
+        /// zero and pi.
+        angle: f64,
+        /// How round its corners are, in canvas units; 0 for sharp.
+        radius: f64,
+    },
+    /// An open arrowhead, two strokes meeting at its point on the end.
+    Chevron {
+        /// The angle between its strokes, in radians: between zero and
+        /// pi.
+        angle: f64,
+    },
 }
 
-impl From<Circle> for LineTip {
-    fn from(shape: Circle) -> Self {
-        Self::Circle(shape)
+impl LineTip {
+    /// A dot of `radius`.
+    #[must_use]
+    pub fn circle(radius: f64) -> Self {
+        Self::new(TipShape::Circle, radius)
     }
-}
 
-impl From<Triangle> for LineTip {
-    fn from(shape: Triangle) -> Self {
-        Self::Triangle(shape)
+    /// A filled arrowhead `size` long, opening at `angle` radians.
+    #[must_use]
+    pub fn triangle(size: f64, angle: f64) -> Self {
+        Self::new(TipShape::Triangle { angle, radius: 0.0 }, size)
     }
-}
 
-impl From<Chevron> for LineTip {
-    fn from(shape: Chevron) -> Self {
-        Self::Chevron(shape)
+    /// A filled arrowhead `size` long, opening at `angle` radians, with
+    /// corners rounded by `radius`.
+    #[must_use]
+    pub fn rounded_triangle(
+        size: f64,
+        angle: f64,
+        radius: f64,
+    ) -> Self {
+        Self::new(TipShape::Triangle { angle, radius }, size)
+    }
+
+    /// An open arrowhead `size` long, opening at `angle` radians.
+    #[must_use]
+    pub fn chevron(size: f64, angle: f64) -> Self {
+        Self::new(TipShape::Chevron { angle }, size)
+    }
+
+    /// In `color` rather than the line's stroke colour.
+    #[must_use]
+    pub fn color(self, color: Color) -> Self {
+        Self {
+            color: Some(color),
+            ..self
+        }
+    }
+
+    fn new(shape: TipShape, size: f64) -> Self {
+        Self {
+            shape,
+            size,
+            color: None,
+        }
     }
 }
 
@@ -123,18 +179,18 @@ impl Line {
 
     /// With `tip` drawn at the start.
     #[must_use]
-    pub fn start_tip(self, tip: impl Into<LineTip>) -> Self {
+    pub fn start_tip(self, tip: LineTip) -> Self {
         Self {
-            start_tip: Some(tip.into()),
+            start_tip: Some(tip),
             ..self
         }
     }
 
     /// With `tip` drawn at the end.
     #[must_use]
-    pub fn end_tip(self, tip: impl Into<LineTip>) -> Self {
+    pub fn end_tip(self, tip: LineTip) -> Self {
         Self {
-            end_tip: Some(tip.into()),
+            end_tip: Some(tip),
             ..self
         }
     }

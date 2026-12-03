@@ -2,10 +2,10 @@
 
 use kurbo::{Affine, Point, Stroke};
 use peniko::Color;
-use scenery_render::{Sink, StrokePaint};
+use scenery_render::{Paint, Sink, StrokePaint};
 
-use super::shapes::{self, Outline, styled};
-use crate::{Line, LineTip, Transform};
+use super::shapes::{Outline, faded, styled};
+use crate::{Line, LineTip, TipShape, Transform};
 
 /// Draws `line` and its tips. `tip_outlines` keeps its triangle and
 /// chevron tips' outlines, start and end.
@@ -51,18 +51,73 @@ pub(super) fn line(
                 -placement.position.y,
             )) * Affine::rotate(-placement.rotation)
                 * Affine::scale(placement.fit);
-        match tip {
-            LineTip::Circle(circle) => {
-                shapes::circle(sink, circle, frame, opacity);
-            }
-            LineTip::Triangle(triangle) => {
-                shapes::triangle(
-                    sink, outline, triangle, frame, opacity,
+        self::tip(sink, outline, tip, line, frame, line_opacity);
+    }
+}
+
+/// Draws `tip` of `line` into `frame`: its point (or centre) at the
+/// origin, facing +x. `outline` keeps a triangle's or chevron's outline.
+fn tip(
+    sink: &mut impl Sink,
+    outline: &mut Option<Outline>,
+    tip: &LineTip,
+    line: &Line,
+    frame: Affine,
+    opacity: f32,
+) {
+    if tip.size <= 0.0 || frame.determinant() == 0.0 {
+        return;
+    }
+    let color = tip.color.unwrap_or(line.stroke);
+    match tip.shape {
+        TipShape::Circle => {
+            if let Some(fill) = faded(color, opacity) {
+                sink.circle(
+                    frame,
+                    kurbo::Circle::new(Point::ZERO, tip.size),
+                    Paint {
+                        fill: Some(fill),
+                        stroke: None,
+                    },
                 );
             }
-            LineTip::Chevron(chevron) => {
-                shapes::chevron(
-                    sink, outline, chevron, frame, opacity,
+        }
+        TipShape::Triangle { angle, radius } => {
+            if let Some(fill) = faded(color, opacity) {
+                let outline = Outline::triangle(
+                    outline, tip.size, angle, radius,
+                );
+                sink.outline(
+                    frame,
+                    outline.elements(),
+                    Paint {
+                        fill: Some(fill),
+                        stroke: None,
+                    },
+                );
+            }
+        }
+        TipShape::Chevron { angle } => {
+            // Drawn as the line is: its width, caps and joins.
+            if let Some((style, color)) = styled(
+                color,
+                line.stroke_width,
+                line.line_cap,
+                line.line_join,
+                opacity,
+            ) {
+                let outline =
+                    Outline::chevron(outline, tip.size, angle);
+                sink.outline(
+                    frame,
+                    outline.elements(),
+                    Paint {
+                        fill: None,
+                        stroke: Some(StrokePaint {
+                            style: &style,
+                            color,
+                        }),
+                    },
                 );
             }
         }
@@ -82,23 +137,12 @@ struct Reach {
 /// How `tip`, with its point (or centre) on the line's end, sits on the
 /// line: its back edge is `size` behind its point.
 fn reach(tip: &LineTip) -> Reach {
-    match tip {
-        LineTip::Circle(circle) => {
-            let radius = circle.radius.max(0.0);
-            Reach {
-                extent: radius,
-                cover: radius,
-            }
-        }
-        LineTip::Triangle(triangle) => Reach {
-            extent: triangle.size,
-            cover: triangle.size,
-        },
-        LineTip::Chevron(chevron) => Reach {
-            extent: chevron.size,
-            cover: 0.0,
-        },
-    }
+    let extent = tip.size.max(0.0);
+    let cover = match tip.shape {
+        TipShape::Circle | TipShape::Triangle { .. } => extent,
+        TipShape::Chevron { .. } => 0.0,
+    };
+    Reach { extent, cover }
 }
 
 /// Where a line's visible part and tips go, in its parent's space (y up).

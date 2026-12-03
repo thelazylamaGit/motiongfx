@@ -11,7 +11,7 @@ mod triangle;
 pub use chevron::Chevron;
 pub use circle::Circle;
 pub use group::Group;
-pub use line::{Line, LineTip};
+pub use line::{Line, LineTip, TipShape};
 pub use path::Path;
 pub use rectangle::{Rectangle, anchor};
 pub use triangle::Triangle;

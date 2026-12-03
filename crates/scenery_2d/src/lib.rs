@@ -39,7 +39,7 @@ mod world;
 pub use camera::Camera;
 pub use kinds::{
     Chevron, Circle, Group, Kind, Line, LineTip, Path, Rectangle,
-    Triangle, anchor,
+    TipShape, Triangle, anchor,
 };
 pub use paint::{Painter, View};
 pub use storage::Id;

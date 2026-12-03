@@ -274,7 +274,7 @@ bench (Criterion means, pinned to the performance cores):
 | M4 | Seek across 1k lifetimes of 10k, there and back | 14 µs |
 | M4 | Paint 1k active of 100k | 16.7 µs if their rows are adjacent, 27 µs if every hundredth; 1k objects alone 16.7 µs |
 | M5 | Idle, 100k | 1.4 ns |
-| M6 | Per node | 145 B of columns; Rectangle 88 B, Circle 48 B, Triangle 72 B, Chevron 48 B, Path 56 B, Line 256 B (both tips inline), +4 B each |
+| M6 | Per node | 145 B of columns; Rectangle 88 B, Circle 48 B, Triangle 72 B, Chevron 48 B, Path 56 B, Line 224 B (both tips inline), +4 B each |
 
 Decided by them:
 
@@ -325,29 +325,40 @@ Decided by them:
   when the order is rebuilt (seeking across 1k of 10k lifetimes +13% on a
   flat scene with no groups) and saves building a frame for every group on
   every painted frame (painting 10k nested −28%).
-- **Line tips are part of the line**, as SVG markers, Motion Canvas arrows
-  and Figma's line ends are: `Line::new(a, b).end_tip(Triangle::new(..))`
-  stores `start_tip` and `end_tip: Option<LineTip>` (a circle, triangle or
-  chevron) on the line, animated like any other field. Tips have no
-  transform or opacity of their own; something that needs one is a child
-  object. The shaft is a stroke and a tip a fill, so they are drawn as
-  separate items: the shaft stops at each tip's back edge, so its cap and
-  dashes don't show through the tip. How far a tip reaches back is exact
-  by construction (a triangle's or chevron's `size`, a circle's radius;
-  an open chevron covers none of the line), so nothing about placement is
-  cached; tips that don't fit shrink together. A future `Path` reuses
-  this with its end tangents. Line is 256 B with both tips inline (112 B
-  without); boxing them would save 128 B a line for an allocation per
-  tip and a pointer hop a frame.
+- **Line tips are a style of the line**, as Figma's line ends, Motion
+  Canvas arrows and SVG markers are: `Line::new(a, b).end_tip(
+  LineTip::triangle(12.0, 0.8))` stores `start_tip` and `end_tip:
+  Option<LineTip>`, a shape (circle, triangle, chevron), a size and an
+  optional colour. A tip takes the line's stroke colour unless given one,
+  and the line's opacity; a chevron is stroked with the line's width,
+  caps and joins. So animating the line's colour animates its arrowheads.
+  Tips have no transform, opacity or outline of their own; a head styled
+  apart from its line is a `Triangle` child of the line.
+- **Why fields, not child nodes** (Manim's tips are sub-objects): a tip's
+  place derives from the line's ends, trim, reveal and the other tip,
+  which a parent transform can't express. As nodes, they needed a
+  per-node tip flag, a walk that skipped them, a reach cache keyed by the
+  tip's transform, and rules for a tip moved or written to. Child nodes
+  are for things with their own identity placed relative to an object (a
+  label on an arrow); fields for what derives from its geometry.
+- **Drawing tips:** the shaft is a stroke and a tip a fill, so they are
+  separate items; the shaft stops at each tip's back edge, so its cap and
+  dashes don't show through. How far a tip reaches back is exact by
+  construction (its `size`: a triangle's or chevron's length, a circle's
+  radius; an open chevron covers none of the line), so nothing about
+  placement is cached; tips that don't fit shrink together. A future
+  `Path` reuses this with its end tangents. Line is 224 B with both tips
+  inline (112 B without); boxing them would save 96 B a line for an
+  allocation per tip and a pointer hop a frame.
 - **Painter caches are keyed by content** (a triangle's or chevron's
   size, angle and radius; a path's geometry pointer and range), per table
   row and per line end. A row that now holds another object, or a tip
   that changed kind, fails the key, so caches need no change bits and
   survive swap removal. Outlines are kept already flipped for drawing.
   Rebuilding chevrons every frame instead cost the line-heavy frame 11%.
-  `circle` and `rectangle` are forced inline into the walk: a second
-  caller (line tips) had stopped `circle` being inlined, costing 9% on
-  the nested scene.
+  `circle` and `rectangle` carry `#[inline]`: without it, painting 10k
+  rectangles and circles cost 4% more; with `#[inline(always)]`, the
+  world bench's nested scene cost 3% more.
 - **Camera and background** live on the world (`camera_mut`,
   `background_mut`), marking it changed. The camera follows a target
   node's position only.
@@ -370,9 +381,9 @@ test, freeing the scene not counted):
 
 | Frame | `motiongfx_2d` | `scenery_2d` | |
 | --- | --- | --- | --- |
-| 10k rectangles and circles | 4.71M | 4.41M | −6.3% |
-| 2k lines with tips, triangles, chevrons, paths | 2.48M | 1.54M | −38% |
-| The same, a new painter's first frame | 5.21M | 4.42M | −15% |
+| 10k rectangles and circles | 4.71M | 4.38M | −7.0% |
+| 2k lines with tips, triangles, chevrons, paths | 2.48M | 1.52M | −39% |
+| The same, a new painter's first frame | 5.21M | 4.41M | −15% |
 
 The first frame reuses a display list that held a frame before, as a
 host's does: growing one from empty is the same work on both sides, but

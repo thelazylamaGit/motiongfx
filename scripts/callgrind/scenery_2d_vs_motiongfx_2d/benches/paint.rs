@@ -236,10 +236,11 @@ fn old_shapes(count: usize) -> CompiledScene {
                     _ => {
                         scene.add(
                             line.end_tip(
+                                // A line's chevron is drawn as the line.
                                 Chevron::new()
                                     .size(size)
                                     .angle(angle)
-                                    .stroke(Color::WHITE, 1.5),
+                                    .stroke(hue(index), 2.0),
                             ),
                         );
                     }
@@ -289,7 +290,7 @@ fn old_shapes(count: usize) -> CompiledScene {
 
 fn new_shapes(count: usize) -> scenery_2d::World {
     use scenery_2d::{
-        Chevron, Line, Path, Transform, Triangle, World,
+        Chevron, Line, LineTip, Path, Transform, Triangle, World,
     };
     let mut world = World::new();
     *world.camera_mut() = scenery_2d::Camera {
@@ -324,18 +325,13 @@ fn new_shapes(count: usize) -> scenery_2d::World {
                     0 => line,
                     1 => line
                         .start_tip(
-                            scenery_2d::Circle::new(3.0)
-                                .fill(hue(index + 1)),
+                            LineTip::circle(3.0).color(hue(index + 1)),
                         )
                         .end_tip(
-                            Triangle::new(size, angle)
-                                .radius(1.5)
-                                .fill(hue(index + 2)),
+                            LineTip::rounded_triangle(size, angle, 1.5)
+                                .color(hue(index + 2)),
                         ),
-                    _ => line.end_tip(
-                        Chevron::new(size, angle)
-                            .stroke(Color::WHITE, 1.5),
-                    ),
+                    _ => line.end_tip(LineTip::chevron(size, angle)),
                 };
                 world.add(line);
             }

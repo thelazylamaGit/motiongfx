@@ -2,14 +2,13 @@
 
 use std::sync::Arc;
 
-use kurbo::{Point, Size};
+use kurbo::{Cap, Point, Size};
 use peniko::Color;
 use scenery_render::{DisplayList, Item};
 
 use super::*;
 use crate::{
-    Chevron, Circle, Group, Line, LineTip, Path, Rectangle,
-    Transform, Triangle, World,
+    Circle, Group, Line, LineTip, Path, Rectangle, Transform, World,
 };
 
 const VIEW: View = View {
@@ -54,7 +53,7 @@ fn a_line_stops_at_its_tips_back_edges() {
     let mut world = World::new();
     let line = world.add(
         Line::new((0.0, 0.0), (60.0, 0.0))
-            .end_tip(Triangle::new(10.0, 1.0)),
+            .end_tip(LineTip::triangle(10.0, 1.0)),
     );
     world.update();
     assert_eq!(kinds(&world), ["segment", "outline"]);
@@ -62,8 +61,8 @@ fn a_line_stops_at_its_tips_back_edges() {
 
     // A dot covers its radius; an open chevron covers nothing, so the
     // line runs to its point.
-    world[line].end_tip = Some(Circle::new(4.0).into());
-    world[line].start_tip = Some(Chevron::new(8.0, 1.0).into());
+    world[line].end_tip = Some(LineTip::circle(4.0));
+    world[line].start_tip = Some(LineTip::chevron(8.0, 1.0));
     world.update();
     assert_eq!(kinds(&world), ["segment", "outline", "circle"]);
     assert_eq!(shaft(&world), (ORIGIN, ORIGIN + (56.0, 0.0)));
@@ -80,8 +79,8 @@ fn tips_that_do_not_fit_shrink_together() {
     let mut world = World::new();
     world.add(
         Line::new((0.0, 0.0), (10.0, 0.0))
-            .start_tip(Triangle::new(10.0, 1.0))
-            .end_tip(Triangle::new(10.0, 1.0)),
+            .start_tip(LineTip::triangle(10.0, 1.0))
+            .end_tip(LineTip::triangle(10.0, 1.0)),
     );
     world.update();
     // 20 units of tips on a 10-unit line: each drawn at half size, meeting
@@ -94,7 +93,7 @@ fn a_reused_painter_rebuilds_a_reshaped_tip() {
     let mut world = World::new();
     let line = world.add(
         Line::new((0.0, 0.0), (60.0, 0.0))
-            .end_tip(Triangle::new(10.0, 1.0).radius(1.0)),
+            .end_tip(LineTip::rounded_triangle(10.0, 1.0, 1.0)),
     );
     world.update();
     let mut painter = Painter::default();
@@ -124,11 +123,50 @@ fn a_reused_painter_rebuilds_a_reshaped_tip() {
         (shaft_end.expect("a segment"), back)
     };
     assert_eq!(ends(&world), (ORIGIN + (50.0, 0.0), 150.0));
-    if let Some(LineTip::Triangle(head)) = &mut world[line].end_tip {
+    if let Some(head) = &mut world[line].end_tip {
         head.size = 20.0;
     }
     world.update();
     assert_eq!(ends(&world), (ORIGIN + (40.0, 0.0), 140.0));
+}
+
+#[test]
+fn tips_are_styled_by_their_line() {
+    let blue = Color::from_rgb8(0, 0, 255);
+    let red = Color::from_rgb8(255, 0, 0);
+    let mut world = World::new();
+    let line = world.add(
+        Line::new((0.0, 0.0), (60.0, 0.0))
+            .stroke(blue, 3.0)
+            .start_tip(LineTip::circle(4.0).color(red))
+            .end_tip(LineTip::chevron(8.0, 1.0)),
+    );
+    *world.opacity_mut(line).unwrap() = 0.5;
+    world.update();
+    let mut list = DisplayList::new();
+    Painter::default().paint(&world, VIEW, &mut list);
+    let mut seen = 0;
+    for item in list.items() {
+        match item {
+            // Its own colour, faded with the line.
+            Item::Circle { paint, .. } => {
+                assert_eq!(paint.fill, Some(red.with_alpha(0.5)));
+                seen += 1;
+            }
+            // The line's colour, width, caps and joins.
+            Item::Outline { paint, .. } => {
+                let stroke =
+                    paint.stroke.expect("a chevron is a stroke");
+                assert_eq!(stroke.color, blue.with_alpha(0.5));
+                assert_eq!(stroke.style.width, 3.0);
+                assert_eq!(stroke.style.start_cap, Cap::Round);
+                assert_eq!(paint.fill, None);
+                seen += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(seen, 2);
 }
 
 #[test]
