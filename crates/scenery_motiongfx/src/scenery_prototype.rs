@@ -1,4 +1,8 @@
 //! Compile-checked seam prototype, before migrating every object builder.
+//!
+//! It implements this crate's traits for `scenery_2d` types, which the
+//! orphan rule forbids in an integration test, so it stays a unit test.
+//! Delete it once the real Scenery object builders cover this case.
 use crate::{
     Input, ObjectDefinition, ObjectHandle, Property, Scene,
     SceneObject, World, WorldObject,
