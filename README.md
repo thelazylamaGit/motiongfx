@@ -49,25 +49,15 @@ let track = [
 
 ## Where Next
 
-- [Native authoring architecture and direction](docs/architecture.md): crate
-  boundaries, design decisions, current limitations and future options.
-- [Simulations](docs/simulations.md): fixed-step simulations run at compile
-  and scrubbed like any other value.
-- [`vello_winit_example`](examples/vello_winit_example/README.md): native Rust
-  authoring examples with shared Vello/Winit preview and scrubbing controls.
-- [Contributor and agent guidance](AGENTS.md): implementation conventions and
-  relevant validation commands.
+- [Scenery](https://github.com/thelazylamaGit/Scenery): this fork's main
+  user, with native authoring on a 2D world, renderers, audio, a player, an
+  editor and the examples.
+- [Core design notes](docs): springs, interruptions and `.back()`, the core
+  changes this fork adds.
+- [Contributor and agent guidance](AGENTS.md): conventions and checks.
 - [Website](https://motiongfx.voxell.dev): guides and live demos.
 - [`motiongfx`](crates/motiongfx): the core crate, with a full
   walkthrough.
-- [`scenery_motiongfx`](crates/scenery_motiongfx): shared typed scene,
-  sequence, signal and computed authoring, with optional timeline audio.
-- [`scenery_audio`](../../Scenery/crates/scenery_audio): independent sounds, direct triggering,
-  voices, mixer and device output.
-- [`motiongfx_2d`](crates/motiongfx_2d): portable 2D objects, styles and geometry.
-- [`scenery_render`](../../Scenery/crates/scenery_render): what a frame draws, with the
-  `scenery_render_*` backend crates (Vello, `vello_cpu`, wgpu) that draw it.
-- [`scenery_player`](../../Scenery/crates/scenery_player): native preview host.
 - [`bevy_motiongfx`](crates/bevy_motiongfx): the Bevy backend.
 - [Moxie](https://github.com/voxell-tech/moxie): a visual editor for
   MotionGfx.
