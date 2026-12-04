@@ -8,7 +8,7 @@ its own change.
 
 Its main user is [Scenery](https://github.com/thelazylamaGit/Scenery),
 checked out at `../../Scenery`, which holds the native authoring layer
-(`scenery_motiongfx`, `motiongfx_2d`), the examples and the callgrind
+(`scenery_motiongfx` and its 2D `canvas` module), the examples and the callgrind
 harnesses. Nothing here depends on Scenery. A core change Scenery needs is
 verified in both repositories (Scenery's AGENTS.md), with Scenery's local
 override pointing at this checkout.
