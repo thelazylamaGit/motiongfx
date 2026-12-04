@@ -150,10 +150,9 @@ impl Shape {
     }
 }
 
-/// A timeline of `count` sequences shaped like `shape`, with its registry
-/// and a world to sample into.
+/// A baked timeline of `count` sequences shaped like `shape`, and a world
+/// to sample into.
 struct Scene {
-    registry: Registry,
     timeline: Timeline<World>,
     world: World,
 }
@@ -182,11 +181,7 @@ fn build(shape: Shape, count: u32) -> Scene {
         points: vec![Point::default(); count as usize],
     };
     timeline.bake_actions(&registry, &world);
-    Scene {
-        registry,
-        timeline,
-        world,
-    }
+    Scene { timeline, world }
 }
 
 impl Scene {
@@ -194,8 +189,7 @@ impl Scene {
     fn frame(&mut self, time: Duration) {
         self.timeline.set_target_time(time);
         self.timeline.queue_actions();
-        self.timeline
-            .sample_queued_actions(&self.registry, &mut self.world);
+        self.timeline.sample_queued_actions(&mut self.world);
     }
 }
 

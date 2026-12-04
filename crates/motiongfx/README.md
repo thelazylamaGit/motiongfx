@@ -74,7 +74,7 @@ timeline.bake_actions(&registry, &world);
 // Sample at t = 0.5, world.0[0] should now be 5.0.
 timeline.set_target_time(cs(50));
 timeline.queue_actions();
-timeline.sample_queued_actions(&registry, &mut world);
+timeline.sample_queued_actions(&mut world);
 
 assert!((world.0[0] - 5.0).abs() < f32::EPSILON);
 ```
@@ -101,7 +101,7 @@ let mut timeline = builder.compile(movement.compile());
 timeline.bake_actions(&registry, &world);
 timeline.set_target_time(ms(250));
 timeline.queue_actions();
-timeline.sample_queued_actions(&registry, &mut world);
+timeline.sample_queued_actions(&mut world);
 # Ok::<(), motiongfx::spring::SpringError>(())
 ```
 
@@ -235,7 +235,7 @@ timeline.bake_actions(&registry, &subjects);
 // Set target time, queue, then sample.
 timeline.set_target_time(cs(50));
 timeline.queue_actions();
-timeline.sample_queued_actions(&registry, &mut subjects);
+timeline.sample_queued_actions(&mut subjects);
 
 assert!((subjects.0[0] - 5.0).abs() < f32::EPSILON);
 ```

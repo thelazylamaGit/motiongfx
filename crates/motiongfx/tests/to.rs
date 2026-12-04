@@ -61,9 +61,8 @@ fn to_animates_like_the_equivalent_closure() {
         let mut timeline = b.compile(fragment.compile());
         let mut world = world_starting_at(Vec3::default());
         timeline.bake_actions(&registry, &world);
-        [s(2), s(1), s(0)].map(|time| {
-            sample_at(&registry, &mut timeline, &mut world, time)
-        })
+        [s(2), s(1), s(0)]
+            .map(|time| sample_at(&mut timeline, &mut world, time))
     };
     assert_eq!(samples(true), samples(false));
     assert_eq!(samples(true)[1].x, 5.0);
@@ -95,9 +94,7 @@ fn to_works_with_interrupts_and_returns() {
         ..Vec3::default()
     });
     timeline.bake_actions(&registry, &world);
-    let mut x = |time| {
-        sample_at(&registry, &mut timeline, &mut world, time).x
-    };
+    let mut x = |time| sample_at(&mut timeline, &mut world, time).x;
     assert_eq!(x(ms(1500)), 10.0);
     assert_eq!(x(ms(2500)), 1.0);
 }

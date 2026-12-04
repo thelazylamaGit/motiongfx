@@ -100,10 +100,7 @@ fn main() {
 
     // Queue and sample the actions.
     timeline.queue_actions();
-    timeline.sample_queued_actions(
-        &world.registry,
-        &mut world.subject_world,
-    );
+    timeline.sample_queued_actions(&mut world.subject_world);
 
     // Check the values after sampling:
     println!("After:  {:?}\n", world.subject_world);
@@ -127,10 +124,7 @@ fn main() {
 
     // Queue and sample the actions.
     timeline.queue_actions();
-    timeline.sample_queued_actions(
-        &world.registry,
-        &mut world.subject_world,
-    );
+    timeline.sample_queued_actions(&mut world.subject_world);
 
     println!(
         "# After sampling: \ncurrent time: {:?},\ntarget time: {:?}\n",

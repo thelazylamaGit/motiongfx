@@ -7,7 +7,7 @@ use hashbrown::HashMap;
 
 use crate::ThreadSafe;
 use crate::pipeline::bake::BakeClipCtx;
-use crate::pipeline::sample::SampleCtx;
+use crate::pipeline::sample::{PlanCtx, Sampler};
 use crate::pipeline::{
     Pipeline, PipelineHandle, PipelineKey, PipelineUntyped,
 };
@@ -122,22 +122,20 @@ impl PipelineRegistry {
         false
     }
 
-    pub(crate) fn sample<W: 'static>(
+    /// Resolves the sampler for a baked action through the pipeline
+    /// `key` names. `None` if there is no such pipeline for `W`, or the
+    /// action has nothing to write.
+    pub(crate) fn plan<W: 'static>(
         &self,
         key: &PipelineKey,
-        ctx: SampleCtx<W>,
-    ) -> bool {
+        ctx: PlanCtx<'_>,
+    ) -> Option<Sampler<W>> {
         if key.world_id() != TypeId::of::<W>() {
-            return false;
+            return None;
         }
-
-        if let Some(pipeline) = self.pipelines.get(key) {
-            // SAFETY: verified above that key.world_id == TypeId::of::<W>().
-            unsafe { pipeline.sample(ctx) };
-            return true;
-        }
-
-        false
+        let pipeline = self.pipelines.get(key)?;
+        // SAFETY: verified above that key.world_id == TypeId::of::<W>().
+        unsafe { pipeline.plan(ctx) }
     }
 
     /// Register a [`Pipeline`].

@@ -160,13 +160,12 @@ fn registry_with_to_op() -> SceneRegistry<ToyBackend> {
 
 fn sample_at(
     timeline: &mut Timeline<ToyWorld>,
-    registry: &Registry,
     world: &mut ToyWorld,
     at: Duration,
 ) {
     timeline.set_target_time(at);
     timeline.queue_actions();
-    timeline.sample_queued_actions(registry, world);
+    timeline.sample_queued_actions(world);
 }
 
 #[test]
@@ -256,7 +255,7 @@ fn compiles_and_samples_a_single_action() {
     world.points.insert(0, Point::default());
     timeline.bake_actions(&runtime_registry, &world);
 
-    sample_at(&mut timeline, &runtime_registry, &mut world, ms(200));
+    sample_at(&mut timeline, &mut world, ms(200));
     assert_eq!(world.points[&0].x, 5.0);
 }
 
@@ -285,11 +284,11 @@ fn chain_runs_children_in_sequence() {
     timeline.bake_actions(&runtime_registry, &world);
 
     // Only the first action's window has elapsed.
-    sample_at(&mut timeline, &runtime_registry, &mut world, ms(100));
+    sample_at(&mut timeline, &mut world, ms(100));
     assert_eq!(world.points[&0].x, 1.0);
 
     // Both actions have now completed, in order.
-    sample_at(&mut timeline, &runtime_registry, &mut world, ms(200));
+    sample_at(&mut timeline, &mut world, ms(200));
     assert_eq!(world.points[&0].x, 2.0);
 }
 
@@ -333,7 +332,7 @@ fn all_combinator_runs_children_simultaneously() {
     world.points.insert(0, Point::default());
     timeline.bake_actions(&runtime_registry, &world);
 
-    sample_at(&mut timeline, &runtime_registry, &mut world, ms(200));
+    sample_at(&mut timeline, &mut world, ms(200));
     assert_eq!(world.points[&0].x, 5.0);
     assert_eq!(world.points[&0].y, 9.0);
 }
@@ -363,11 +362,11 @@ fn delayed_node_shifts_the_start_time() {
     timeline.bake_actions(&runtime_registry, &world);
 
     // Still inside the delay window: nothing has been queued yet.
-    sample_at(&mut timeline, &runtime_registry, &mut world, ms(100));
+    sample_at(&mut timeline, &mut world, ms(100));
     assert_eq!(world.points[&0].x, 0.0);
 
     // Delay elapsed and the action's own duration has passed.
-    sample_at(&mut timeline, &runtime_registry, &mut world, ms(300));
+    sample_at(&mut timeline, &mut world, ms(300));
     assert_eq!(world.points[&0].x, 5.0);
 }
 
@@ -428,7 +427,7 @@ fn one_op_registration_covers_every_owning_type_sharing_t() {
     world.circles.insert(0, Circle::default());
     timeline.bake_actions(&runtime_registry, &world);
 
-    sample_at(&mut timeline, &runtime_registry, &mut world, ms(200));
+    sample_at(&mut timeline, &mut world, ms(200));
     assert_eq!(world.points[&0].x, 5.0);
     assert_eq!(world.circles[&0].radius, 3.0);
 }

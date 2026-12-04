@@ -58,13 +58,12 @@ pub fn world_starting_at(translation: Vec3) -> World {
 }
 
 pub fn sample_at(
-    registry: &Registry,
     timeline: &mut Timeline<World>,
     world: &mut World,
     time: Duration,
 ) -> Vec3 {
     timeline.set_target_time(time);
     timeline.queue_actions();
-    timeline.sample_queued_actions(registry, world);
+    timeline.sample_queued_actions(world);
     world.subjects[&CUBE].translation
 }

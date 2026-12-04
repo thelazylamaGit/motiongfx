@@ -158,15 +158,12 @@ fn bench_scrub(c: &mut Criterion) {
                         let t = duration * frame / FRAMES;
                         timeline.set_target_time(black_box(t));
                         timeline.queue_actions();
-                        timeline.sample_queued_actions(
-                            &registry, &mut world,
-                        );
+                        timeline.sample_queued_actions(&mut world);
                     }
                     // Rewind to t=0 for the next iteration.
                     timeline.set_target_time(s(0));
                     timeline.queue_actions();
-                    timeline
-                        .sample_queued_actions(&registry, &mut world);
+                    timeline.sample_queued_actions(&mut world);
                     black_box(&world);
                 });
             },
@@ -375,14 +372,11 @@ fn bench_mixed_scrub(c: &mut Criterion) {
                         let t = duration * frame / FRAMES;
                         timeline.set_target_time(black_box(t));
                         timeline.queue_actions();
-                        timeline.sample_queued_actions(
-                            &registry, &mut world,
-                        );
+                        timeline.sample_queued_actions(&mut world);
                     }
                     timeline.set_target_time(s(0));
                     timeline.queue_actions();
-                    timeline
-                        .sample_queued_actions(&registry, &mut world);
+                    timeline.sample_queued_actions(&mut world);
                     black_box(&world);
                 });
             },

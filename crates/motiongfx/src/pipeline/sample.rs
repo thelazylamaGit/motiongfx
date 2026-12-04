@@ -1,88 +1,76 @@
+use alloc::boxed::Box;
+
 use crate::ThreadSafe;
 use crate::action::{
-    ActionId, ActionTable, EaseStorage, InterpStorage, SampleMode,
-    Segment,
+    ActionId, ActionKey, ActionTable, EaseStorage, InterpStorage,
+    SampleMode, Segment,
 };
 use crate::registry::LensRegistry;
 use crate::spring::SpringStorage;
 use crate::subject::SubjectId;
 use crate::world::SubjectSource;
 
-pub struct SampleCtx<'a, W> {
-    pub world: &'a mut W,
-    pub action_table: &'a ActionTable,
+/// Writes one action's value into the world, at a [`SampleMode`]:
+/// everything it needs (segment, interpolation, ease, spring, lens and
+/// subject) resolved once, by [`plan`], so sampling looks nothing up.
+pub type Sampler<W> = Box<dyn Fn(&mut W, SampleMode) + Send + Sync>;
+
+/// What [`plan`] resolves an action from, once it is baked.
+pub struct PlanCtx<'a> {
+    pub action_id: ActionId,
+    /// The action's key, which named the pipeline.
+    pub key: ActionKey,
+    /// Gives up the action's baked segment to the sampler.
+    pub action_table: &'a mut ActionTable,
     pub lens_registry: &'a LensRegistry,
-    /// The queued actions for this pipeline, each with its
-    /// [`SampleMode`] resolved at queue time.
-    pub samples: &'a [(ActionId, SampleMode)],
 }
 
-pub fn sample<W, I, S, T>(ctx: SampleCtx<W>)
+/// Resolves the [`Sampler`] for a baked action, moving its baked segment
+/// out of the table into the sampler, or `None` if it has nothing to
+/// write: no baked segment or interpolation, or a field or subject
+/// without a registered lens or id.
+pub fn plan<W, I, S, T>(ctx: PlanCtx<'_>) -> Option<Sampler<W>>
 where
     W: SubjectSource<I, S>,
     I: SubjectId,
     S: 'static,
     T: Clone + ThreadSafe,
 {
-    let table = ctx.action_table.table();
-    let Some(segment_col) = table.type_column::<Segment<T>>() else {
-        return;
-    };
-    let Some(interp_col) = table.type_column::<InterpStorage<T>>()
-    else {
-        return;
-    };
-    // Probe the optional column once per pipeline; ordinary actions retain
-    // their existing easing path. Spring parameters are already prepared.
-    let spring_col = table.type_column::<SpringStorage>();
+    let PlanCtx {
+        action_id: id,
+        key,
+        action_table,
+        lens_registry,
+    } = ctx;
+    let table = action_table.table();
+    let interp = *table.get::<InterpStorage<T>>(&id)?;
+    let spring = table.get::<SpringStorage>(&id).copied();
+    let ease = action_table.ease(&id).copied();
+    let lens = lens_registry.get::<S, T>(key.field())?;
+    let &subject =
+        action_table.get_id::<I>(&key.subject_id().uid())?;
+    // Last, so an action that can't be sampled keeps its segment.
+    let segment = action_table.take_segment::<T>(id)?;
 
-    for &(id, sample_mode) in ctx.samples {
-        let Some(segment) =
-            table.get_by_column::<Segment<T>>(segment_col, &id)
-        else {
-            continue;
-        };
-        let Some(interp) =
-            table.get_by_column::<InterpStorage<T>>(interp_col, &id)
-        else {
-            continue;
-        };
-
-        let Some(key) = ctx.action_table.key(&id) else {
-            continue;
-        };
-        let ease = ctx.action_table.ease(&id);
-        let Some(lens) = ctx.lens_registry.get::<S, T>(key.field())
-        else {
-            continue;
-        };
-
-        let Some(&sid) =
-            ctx.action_table.get_id(&key.subject_id().uid())
-        else {
-            continue;
-        };
-
-        let target = match sample_mode {
+    Some(Box::new(move |world: &mut W, mode: SampleMode| {
+        // Start and end are copied out: the sampler runs every frame.
+        let target = match mode {
             SampleMode::Start => segment.start.clone(),
             SampleMode::End => segment.end.clone(),
-            SampleMode::Interp(t) => {
-                let spring = spring_col.and_then(|col| {
-                    table.get_by_column::<SpringStorage>(col, &id)
-                });
-                value_at(segment, interp, ease, spring, t)
-            }
+            SampleMode::Interp(t) => value_at(
+                &segment,
+                &interp,
+                ease.as_ref(),
+                spring.as_ref(),
+                t,
+            ),
         };
-
-        ctx.world.apply_source(sid, |source| {
+        world.apply_source(subject, |source| {
             *lens.get_mut(source) = target;
         });
-    }
+    }))
 }
 
-/// The value of an action `progress` (0 to 1) of the way through its
-/// clip: its spring if it has one, otherwise its ease (linear without
-/// one), then its interpolation.
 pub(crate) fn value_at<T>(
     segment: &Segment<T>,
     interp: &InterpStorage<T>,
@@ -152,23 +140,24 @@ mod tests {
         }
     }
 
-    fn sample_mock(
-        action_table: &ActionTable,
+    fn sampler(
+        action_table: &mut ActionTable,
         lens_registry: &LensRegistry,
-        world: &mut MockWorld,
-        samples: &[(ActionId, SampleMode)],
-    ) {
-        sample::<MockWorld, u32, f32, f32>(SampleCtx {
-            world,
+        action_id: ActionId,
+    ) -> Sampler<MockWorld> {
+        let key =
+            *action_table.key(&action_id).expect("the action exists");
+        plan::<MockWorld, u32, f32, f32>(PlanCtx {
+            action_id,
+            key,
             action_table,
             lens_registry,
-            samples,
-        });
+        })
+        .expect("the action is baked and its field registered")
     }
 
-    /// Exercises the multi-column probe in `sample`: `ActionKey`,
-    /// `Segment<T>` and `InterpStorage<T>` are read per queued action,
-    /// with the `SampleMode` supplied by the queue.
+    /// The sampler writes the segment's start, end and interpolated
+    /// values for the `SampleMode` the queue supplies.
     #[test]
     fn sample_join_reads_all_required_columns() {
         let path = crate::path!(f32);
@@ -189,35 +178,18 @@ mod tests {
             seg_col,
         );
 
+        let sample = sampler(&mut action_table, &lens_registry, id);
         let mut world = MockWorld(0.0);
 
-        sample_mock(
-            &action_table,
-            &lens_registry,
-            &mut world,
-            &[(id, SampleMode::Start)],
-        );
+        sample(&mut world, SampleMode::Start);
         assert_eq!(world.0, 0.0);
-
-        sample_mock(
-            &action_table,
-            &lens_registry,
-            &mut world,
-            &[(id, SampleMode::End)],
-        );
+        sample(&mut world, SampleMode::End);
         assert_eq!(world.0, 10.0);
-
-        sample_mock(
-            &action_table,
-            &lens_registry,
-            &mut world,
-            &[(id, SampleMode::Interp(0.5))],
-        );
+        sample(&mut world, SampleMode::Interp(0.5));
         assert!((world.0 - 5.0).abs() < f32::EPSILON);
     }
 
-    /// The optional `EaseStorage` column must be probed too: a
-    /// present column should reshape `t` before interpolating.
+    /// An action's ease reshapes `t` before interpolating.
     #[test]
     fn sample_join_applies_custom_ease() {
         let path = crate::path!(f32);
@@ -238,13 +210,9 @@ mod tests {
             Segment::new(0.0f32, 10.0f32),
             seg_col,
         );
+        let sample = sampler(&mut action_table, &lens_registry, id);
         let mut world = MockWorld(0.0);
-        sample_mock(
-            &action_table,
-            &lens_registry,
-            &mut world,
-            &[(id, SampleMode::Interp(0.5))],
-        );
+        sample(&mut world, SampleMode::Interp(0.5));
 
         // quad::ease_in(0.5) == 0.25, so the eased target is 2.5,
         // not the unmodified-t value of 5.0.

@@ -20,13 +20,12 @@ impl SubjectSource<u32, State> for World {
 }
 fn sample(
     timeline: &mut Timeline<World>,
-    registry: &Registry,
     world: &mut World,
     time: core::time::Duration,
 ) {
     timeline.set_target_time(time);
     timeline.queue_actions();
-    timeline.sample_queued_actions(registry, world);
+    timeline.sample_queued_actions(world);
 }
 
 #[test]
@@ -49,7 +48,7 @@ fn core_springs_match_the_public_sampler_and_reconstruct_chained_actions()
         curve.duration() * 2,
         ms(0),
     ] {
-        sample(&mut timeline, &registry, &mut world, time);
+        sample(&mut timeline, &mut world, time);
         let expected = if time < curve.duration() {
             100.0 * curve.sample(time).position
         } else {
@@ -122,7 +121,7 @@ fn timed_springs_chain_at_the_requested_boundary_and_seek_backwards()
     for time in
         [ms(250), ms(500), ms(600), ms(1000), ms(100), ms(600)]
     {
-        sample(&mut timeline, &registry, &mut world, time);
+        sample(&mut timeline, &mut world, time);
         let expected = if time < ms(500) {
             100.0 * curve.sample(time).position
         } else {

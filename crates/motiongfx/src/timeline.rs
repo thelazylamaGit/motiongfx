@@ -16,7 +16,7 @@ use crate::action::{
     InterpActionBuilder, SampleMode,
 };
 use crate::pipeline::bake::{BakeClipCtx, BakeScratch};
-use crate::pipeline::sample::SampleCtx;
+use crate::pipeline::sample::{PlanCtx, Sampler};
 use crate::pipeline::{PipelineKey, Range};
 use crate::registry::Registry;
 use crate::subject::SubjectId;
@@ -28,6 +28,13 @@ pub struct Timeline<W> {
     /// Track length is guaranteed to be at least 1 by construction.
     /// See [`TimelineBuilder::compile()`].
     tracks: Box<[Track]>,
+    /// What writes each action's value, resolved once by
+    /// [`Timeline::bake_actions`] so sampling looks nothing up.
+    samplers: Box<[Sampler<W>]>,
+    /// Per track, per clip in its clip arena: its action's index in
+    /// `samplers`, or `None` if it has nothing to write. Tracks can share
+    /// actions, so clips index samplers rather than own them.
+    clip_samplers: Box<[Box<[Option<u32>]>]>,
     /// Fields to sample this frame, deduped per field and ordered so
     /// overlapping writes to aliasing memory resolve deterministically.
     queue: IndexMap<ActionKey, QueuedSample, DefaultHashBuilder>,
@@ -65,7 +72,10 @@ impl From<BoundaryMode> for SampleMode {
 /// One field's resolved sample for the current frame.
 #[derive(Debug, Clone, Copy)]
 struct QueuedSample {
-    id: ActionId,
+    /// The clip's track, an index into [`Timeline::tracks`].
+    track: u32,
+    /// The clip's index in its track's clip arena.
+    clip: u32,
     mode: SampleMode,
     /// The instant this sample represents.
     ///
@@ -112,6 +122,7 @@ fn cut_mode(mode: SampleMode, kept: Option<f32>) -> SampleMode {
 /// `time_range` to `target_time`, if any.
 fn queue_sequence(
     queue: &mut IndexMap<ActionKey, QueuedSample, DefaultHashBuilder>,
+    track_index: u32,
     track: &Track,
     key: ActionKey,
     span: Span,
@@ -161,7 +172,8 @@ fn queue_sequence(
             queue.insert(
                 key,
                 QueuedSample {
-                    id: clip.id,
+                    track: track_index,
+                    clip: (span.offset + index) as u32,
                     mode: cut_mode(
                         SampleMode::Interp(
                             clip.progress(target_time),
@@ -200,7 +212,8 @@ fn queue_sequence(
             queue.insert(
                 key,
                 QueuedSample {
-                    id: clip.id,
+                    track: track_index,
+                    clip: (span.offset + clip_index) as u32,
                     mode: cut_mode(
                         sample_mode,
                         track.cut(span, clip_index),
@@ -254,6 +267,46 @@ impl<W: 'static> Timeline<W> {
                 );
             }
         }
+
+        // Every segment is final now: move each into its action's
+        // sampler, once per action however many clips play it.
+        let clips: usize = self
+            .tracks
+            .iter()
+            .map(|track| track.clip_arena().len())
+            .sum();
+        let mut samplers = Vec::with_capacity(clips);
+        let mut planned =
+            HashMap::<ActionId, Option<u32>>::with_capacity(clips);
+        let mut plan = |id: ActionId| {
+            *planned.entry(id).or_insert_with(|| {
+                let key = *self.action_table.key(&id)?;
+                let sampler = registry.pipeline.plan(
+                    &PipelineKey::from_action_key::<W>(key),
+                    PlanCtx {
+                        action_id: id,
+                        key,
+                        action_table: &mut self.action_table,
+                        lens_registry: &registry.lens,
+                    },
+                )?;
+                samplers.push(sampler);
+                Some(samplers.len() as u32 - 1)
+            })
+        };
+        let clip_samplers = self
+            .tracks
+            .iter()
+            .map(|track| {
+                track
+                    .clip_arena()
+                    .iter()
+                    .map(|clip| plan(clip.id))
+                    .collect()
+            })
+            .collect();
+        self.clip_samplers = clip_samplers;
+        self.samplers = samplers.into_boxed_slice();
     }
 
     /// Determines which actions are active at the current target time
@@ -310,14 +363,15 @@ impl<W: 'static> Timeline<W> {
                             .last()
                             .map(|c| (c, clips.len() - 1, c.end())),
                     };
-                    let Some((clip, index, keyframe)) = entry else {
+                    let Some((_, index, keyframe)) = entry else {
                         continue;
                     };
 
                     self.queue.insert(
                         *key,
                         QueuedSample {
-                            id: clip.id,
+                            track: i as u32,
+                            clip: (span.offset + index) as u32,
                             mode: cut_mode(
                                 boundary.into(),
                                 self.tracks[i].cut(*span, index),
@@ -358,6 +412,7 @@ impl<W: 'static> Timeline<W> {
                 let (key, span) = spans[sequence];
                 queue_sequence(
                     &mut self.queue,
+                    self.curr_index as u32,
                     track,
                     key,
                     span,
@@ -380,24 +435,29 @@ impl<W: 'static> Timeline<W> {
     }
 
     /// Writes every sample marked by [`Self::queue_actions`] into the
-    /// world.
-    pub fn sample_queued_actions(
-        &self,
-        registry: &Registry,
-        subject_world: &mut W,
-    ) {
-        for (key, queued) in &self.queue {
-            let pkey = PipelineKey::from_action_key::<W>(*key);
-            let ok = registry.pipeline.sample(
-                &pkey,
-                SampleCtx {
-                    world: subject_world,
-                    action_table: &self.action_table,
-                    lens_registry: &registry.lens,
-                    samples: &[(queued.id, queued.mode)],
-                },
-            );
-            debug_assert!(ok, "pipeline not found for key {pkey:?}");
+    /// world, through what [`Self::bake_actions`] resolved; sample only
+    /// after baking.
+    pub fn sample_queued_actions(&self, subject_world: &mut W) {
+        debug_assert_eq!(
+            self.clip_samplers.len(),
+            self.tracks.len(),
+            "sample only after bake_actions"
+        );
+        for queued in self.queue.values() {
+            let sampler = self
+                .clip_samplers
+                .get(queued.track as usize)
+                .and_then(|clips| clips.get(queued.clip as usize))
+                .copied()
+                .flatten();
+            // `None`: the action has nothing to write, such as one
+            // without interpolation.
+            if let Some(index) = sampler {
+                (self.samplers[index as usize])(
+                    subject_world,
+                    queued.mode,
+                );
+            }
         }
     }
 }
@@ -717,7 +777,7 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
     /// timeline.bake_actions(&registry, &world);
     /// timeline.set_target_time(s(2));
     /// timeline.queue_actions();
-    /// timeline.sample_queued_actions(&registry, &mut world);
+    /// timeline.sample_queued_actions(&mut world);
     /// assert_eq!(world.0.x, 3.0);
     /// ```
     pub fn back<I, S, T, M>(
@@ -809,6 +869,8 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
         Timeline {
             action_table: self.action_table,
             tracks: tracks.into().into_boxed_slice(),
+            samplers: Box::new([]),
+            clip_samplers: Box::new([]),
             queue: IndexMap::default(),
             touched: Vec::new(),
             curr_time: Duration::ZERO,
@@ -895,7 +957,7 @@ mod tests {
     /// What a queued sample says, comparable.
     fn summary(
         queue: &IndexMap<ActionKey, QueuedSample, DefaultHashBuilder>,
-    ) -> Vec<(ActionKey, ActionId, Duration, u8, u32)> {
+    ) -> Vec<(ActionKey, u32, u32, Duration, u8, u32)> {
         queue
             .iter()
             .map(|(key, sample)| {
@@ -906,7 +968,8 @@ mod tests {
                 };
                 (
                     *key,
-                    sample.id,
+                    sample.track,
+                    sample.clip,
                     sample.keyframe,
                     mode,
                     progress.to_bits(),
@@ -981,6 +1044,7 @@ mod tests {
             for &(key, span) in track.sequences_spans() {
                 queue_sequence(
                     &mut expected,
+                    0,
                     track,
                     key,
                     span,
@@ -998,7 +1062,7 @@ mod tests {
                 summary(&expected),
                 "sweeping {range:?}"
             );
-            timeline.sample_queued_actions(&registry, &mut world);
+            timeline.sample_queued_actions(&mut world);
         }
     }
 }

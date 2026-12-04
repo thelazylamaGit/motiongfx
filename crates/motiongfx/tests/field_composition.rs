@@ -48,9 +48,8 @@ fn sub_field_then_whole_field_composes() {
 
     // Step past `translation.x` so only the whole-`translation` clip
     // is live, then land halfway through it.
-    sample_at(&registry, &mut timeline, &mut world, cs(210));
-    let translation =
-        sample_at(&registry, &mut timeline, &mut world, s(3));
+    sample_at(&mut timeline, &mut world, cs(210));
+    let translation = sample_at(&mut timeline, &mut world, s(3));
 
     assert!(
         (translation.x - 4.5).abs() < 1e-3,
@@ -90,9 +89,8 @@ fn whole_field_then_sub_field_composes() {
     let mut world = world_starting_at(Vec3::default());
     timeline.bake_actions(&registry, &world);
 
-    sample_at(&registry, &mut timeline, &mut world, cs(210));
-    let translation =
-        sample_at(&registry, &mut timeline, &mut world, s(3));
+    sample_at(&mut timeline, &mut world, cs(210));
+    let translation = sample_at(&mut timeline, &mut world, s(3));
 
     assert!(
         (translation.x - 7.0).abs() < 1e-3,
@@ -141,8 +139,7 @@ fn boundary_crossing_seek_applies_child_alias_last() {
 
     // From t = 0 straight to t = 3: past the whole-`translation` clip
     // [0, 2] (-> its end) and halfway through `translation.x` [2, 4].
-    let translation =
-        sample_at(&registry, &mut timeline, &mut world, s(3));
+    let translation = sample_at(&mut timeline, &mut world, s(3));
 
     assert!(
         (translation.x - 5.5).abs() < 1e-3,
@@ -183,8 +180,7 @@ fn sibling_sub_fields_do_not_conflict() {
     let mut world = world_starting_at(Vec3::default());
     timeline.bake_actions(&registry, &world);
 
-    let translation =
-        sample_at(&registry, &mut timeline, &mut world, s(2));
+    let translation = sample_at(&mut timeline, &mut world, s(2));
 
     assert!(
         (translation.x - 3.0).abs() < 1e-3,
@@ -231,8 +227,7 @@ fn overlapping_whole_and_sub_field_drops_the_earlier() {
     timeline.bake_actions(&registry, &world);
 
     // The surviving `translation.x` clip is [1, 3]; halfway is t = 2.
-    let translation =
-        sample_at(&registry, &mut timeline, &mut world, s(2));
+    let translation = sample_at(&mut timeline, &mut world, s(2));
 
     assert!(
         (translation.x - 4.5).abs() < 1e-3,

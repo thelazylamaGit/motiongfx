@@ -125,8 +125,17 @@ pub(crate) struct FixedTarget<T>(pub T);
 ///
 /// This can be optionally inserted alongside [`ActionStorage`]
 /// to customize the action.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct InterpStorage<T>(pub InterpFn<T>);
+
+// By hand: deriving would require `T: Copy`, but only the function
+// pointer is copied.
+impl<T> Clone for InterpStorage<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for InterpStorage<T> {}
 
 /// A storage value for a custom [`EaseFn`].
 ///

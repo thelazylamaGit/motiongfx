@@ -160,10 +160,8 @@ impl MotionGfxManager {
             self.timelines.values_mut().filter(|t| t.mutated())
         {
             timeline.queue_actions();
-            timeline.sample_queued_actions(
-                &self.registry,
-                BevyWorld::from_mut(world),
-            );
+            timeline
+                .sample_queued_actions(BevyWorld::from_mut(world));
             timeline.reset();
         }
     }

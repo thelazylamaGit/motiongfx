@@ -6,12 +6,12 @@ use core::any::TypeId;
 use core::marker::PhantomData;
 
 use bake::{BakeClipCtx, bake_clip};
-use func_pointers::{BakeClipFnPtr, SampleFnPtr};
-use sample::{SampleCtx, sample};
+use func_pointers::{BakeClipFnPtr, PlanFnPtr};
+use sample::{PlanCtx, Sampler, plan};
 
 use crate::ThreadSafe;
 use crate::action::ActionKey;
-use crate::pipeline::func_pointers::{BakeClipFn, SampleFn};
+use crate::pipeline::func_pointers::{BakeClipFn, PlanFn};
 use crate::subject::SubjectId;
 use crate::world::SubjectSource;
 
@@ -107,7 +107,7 @@ impl PipelineKey {
 #[derive(Debug, Clone, Copy)]
 pub struct Pipeline<W, I, S, T> {
     bake_clip: BakeClipFn<W>,
-    sample: SampleFn<W>,
+    plan: PlanFn<W>,
     #[expect(clippy::type_complexity)]
     _marker: PhantomData<fn() -> (I, S, T)>,
 }
@@ -122,7 +122,7 @@ impl<W, I, S, T> Pipeline<W, I, S, T> {
     {
         Self {
             bake_clip: bake_clip::<W, I, S, T>,
-            sample: sample::<W, I, S, T>,
+            plan: plan::<W, I, S, T>,
             _marker: PhantomData,
         }
     }
@@ -130,7 +130,7 @@ impl<W, I, S, T> Pipeline<W, I, S, T> {
     pub fn untyped(&self) -> PipelineUntyped {
         PipelineUntyped {
             bake_clip: BakeClipFnPtr::new(self.bake_clip),
-            sample: SampleFnPtr::new(self.sample),
+            plan: PlanFnPtr::new(self.plan),
         }
     }
 }
@@ -150,7 +150,7 @@ where
 #[derive(Debug, Clone, Copy)]
 pub struct PipelineUntyped {
     bake_clip: BakeClipFnPtr,
-    sample: SampleFnPtr,
+    plan: PlanFnPtr,
 }
 
 impl PipelineUntyped {
@@ -165,8 +165,11 @@ impl PipelineUntyped {
     /// # Safety
     ///
     /// `W` must match the type used when registering this pipeline.
-    pub(crate) unsafe fn sample<W>(&self, ctx: SampleCtx<W>) {
-        let f = unsafe { self.sample.typed_unchecked::<W>() };
+    pub(crate) unsafe fn plan<W>(
+        &self,
+        ctx: PlanCtx<'_>,
+    ) -> Option<Sampler<W>> {
+        let f = unsafe { self.plan.typed_unchecked::<W>() };
         f(ctx)
     }
 }

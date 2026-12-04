@@ -1040,6 +1040,12 @@ impl Track {
         &self.sequence_spans
     }
 
+    /// Every clip, grouped by sequence: each [`Span`] indexes into it.
+    #[inline]
+    pub(crate) fn clip_arena(&self) -> &[ActionClip] {
+        &self.clip_arena
+    }
+
     #[inline]
     pub fn clips(&self, span: Span) -> &[ActionClip] {
         &self.clip_arena[span.offset..span.offset + span.len]

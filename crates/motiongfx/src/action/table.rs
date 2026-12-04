@@ -209,6 +209,14 @@ impl ActionTable {
         self.table.ensure_column::<Segment<T>>()
     }
 
+    /// Moves `id`'s baked [`Segment`] out, for its sampler to own.
+    pub(crate) fn take_segment<T: ThreadSafe>(
+        &mut self,
+        id: ActionId,
+    ) -> Option<Segment<T>> {
+        self.table.remove::<Segment<T>>(&id)
+    }
+
     /// Write a segment through a cached [`Segment`] column.
     pub(crate) fn set_segment_by_column<T: ThreadSafe>(
         &mut self,

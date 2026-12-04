@@ -31,18 +31,11 @@ fn slide_x(
 }
 
 fn x_at(
-    registry: &Registry,
     timeline: &mut Timeline<World>,
     world: &mut World,
     seconds: f32,
 ) -> f32 {
-    sample_at(
-        registry,
-        timeline,
-        world,
-        Duration::from_secs_f32(seconds),
-    )
-    .x
+    sample_at(timeline, world, Duration::from_secs_f32(seconds)).x
 }
 
 fn close(actual: f32, expected: f32, what: &str) {
@@ -74,7 +67,7 @@ fn a_cut_clip_keeps_its_curve_and_the_interrupter_continues_from_it()
     let track = [a, delay(s(1), b)].ord_all();
     let timeline = builder.compile(track.compile());
     let (mut timeline, mut world) = bake(&registry, timeline);
-    let mut x = |t| x_at(&registry, &mut timeline, &mut world, t);
+    let mut x = |t| x_at(&mut timeline, &mut world, t);
 
     close(
         x(0.5),
@@ -100,7 +93,7 @@ fn interruptions_chain() {
     let track = [a, delay(s(1), b), delay(s(2), c)].ord_all();
     let timeline = builder.compile(track.compile());
     let (mut timeline, mut world) = bake(&registry, timeline);
-    let mut x = |t| x_at(&registry, &mut timeline, &mut world, t);
+    let mut x = |t| x_at(&mut timeline, &mut world, t);
 
     close(x(1.5), 4.6875, "B, an eighth of the way from 2.5 to 20");
     close(x(3.0), 3.4375, "C, halfway from 6.875 to 0");
@@ -118,7 +111,7 @@ fn an_instant_interrupter_cuts_and_jumps() {
     let track = [a, delay(s(2), b)].ord_all();
     let timeline = builder.compile(track.compile());
     let (mut timeline, mut world) = bake(&registry, timeline);
-    let mut x = |t| x_at(&registry, &mut timeline, &mut world, t);
+    let mut x = |t| x_at(&mut timeline, &mut world, t);
 
     close(x(1.0), 2.5, "A before the jump");
     close(x(3.0), 20.0, "after the jump, A no longer runs");
@@ -150,12 +143,12 @@ fn a_cut_spring_hands_over_the_value_it_reached() {
     let before = cut / 2;
     let spring_before = 10.0 * curve.sample(before).position as f32;
     close(
-        sample_at(&registry, &mut timeline, &mut world, before).x,
+        sample_at(&mut timeline, &mut world, before).x,
         spring_before,
         "the spring before the cut",
     );
     close(
-        sample_at(&registry, &mut timeline, &mut world, cut + s(1)).x,
+        sample_at(&mut timeline, &mut world, cut + s(1)).x,
         reached + (20.0 - reached) * 0.5,
         "B halfway from where the spring was cut",
     );
@@ -236,7 +229,7 @@ fn an_interrupter_takes_over_the_rest_of_an_earlier_chain() {
     assert!(track.conflicts().is_empty(), "{:?}", track.conflicts());
     let timeline = builder.compile(track);
     let (mut timeline, mut world) = bake(&registry, timeline);
-    let mut x = |t| x_at(&registry, &mut timeline, &mut world, t);
+    let mut x = |t| x_at(&mut timeline, &mut world, t);
 
     close(x(0.5), 2.5, "the first rise");
     close(x(2.0), 7.5, "the second rise, halfway from 5 to 10");

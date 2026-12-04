@@ -124,7 +124,7 @@ timeline.bake_actions(&runtime, &world);
 // Sample at t = 200ms: the action has run to completion.
 timeline.set_target_time(ms(200));
 timeline.queue_actions();
-timeline.sample_queued_actions(&runtime, &mut world);
+timeline.sample_queued_actions(&mut world);
 assert_eq!(world.points[&0].x, 5.0);
 ```
 

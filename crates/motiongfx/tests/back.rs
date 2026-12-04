@@ -66,8 +66,7 @@ fn check(
     });
     timeline.bake_actions(&registry, &world);
     for &(time, x) in expected {
-        let sampled =
-            sample_at(&registry, &mut timeline, &mut world, time).x;
+        let sampled = sample_at(&mut timeline, &mut world, time).x;
         assert!(
             (sampled - x).abs() < 1e-4,
             "at {time:?}: {sampled}, expected {x}"
@@ -254,13 +253,10 @@ fn returns_a_whole_vector() {
     let mut world = world_starting_at(start);
     timeline.bake_actions(&registry, &world);
     assert_eq!(
-        sample_at(&registry, &mut timeline, &mut world, s(1)),
+        sample_at(&mut timeline, &mut world, s(1)),
         Vec3::default()
     );
-    assert_eq!(
-        sample_at(&registry, &mut timeline, &mut world, s(2)),
-        start
-    );
+    assert_eq!(sample_at(&mut timeline, &mut world, s(2)), start);
 }
 
 #[test]
@@ -288,8 +284,5 @@ fn returning_a_whole_undoes_an_earlier_change_to_its_part() {
         .compile(chain([part, then_whole]).with_back(back).compile());
     let mut world = world_starting_at(start);
     timeline.bake_actions(&registry, &world);
-    assert_eq!(
-        sample_at(&registry, &mut timeline, &mut world, s(3)),
-        start
-    );
+    assert_eq!(sample_at(&mut timeline, &mut world, s(3)), start);
 }
