@@ -71,6 +71,9 @@ impl From<BoundaryMode> for SampleMode {
 
 /// One field's resolved sample for the current frame.
 #[derive(Debug, Clone, Copy)]
+///
+/// The indices fit `u32`: `Track::compile` checks its clip count, and
+/// `TimelineBuilder::compile` the track count.
 struct QueuedSample {
     /// The clip's track, an index into [`Timeline::tracks`].
     track: u32,
@@ -290,8 +293,11 @@ impl<W: 'static> Timeline<W> {
                         lens_registry: &registry.lens,
                     },
                 )?;
+                let index = u32::try_from(samplers.len()).expect(
+                    "a timeline holds at most u32::MAX actions",
+                );
                 samplers.push(sampler);
-                Some(samplers.len() as u32 - 1)
+                Some(index)
             })
         };
         let clip_samplers = self
@@ -860,15 +866,25 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
     }
 
     /// Compile into a [`Timeline`].
+    ///
+    /// # Panics
+    ///
+    /// If `tracks` holds more than `u32::MAX` tracks.
     pub fn compile(
         self,
         tracks: impl Into<TrackList>,
     ) -> Timeline<W> {
         // `pipeline_counts` is builder-only; baking resolves a
         // pipeline per clip.
+        let tracks = tracks.into().into_boxed_slice();
+        assert!(
+            u32::try_from(tracks.len()).is_ok(),
+            "a timeline holds at most u32::MAX tracks, not {}",
+            tracks.len()
+        );
         Timeline {
             action_table: self.action_table,
-            tracks: tracks.into().into_boxed_slice(),
+            tracks,
             samplers: Box::new([]),
             clip_samplers: Box::new([]),
             queue: IndexMap::default(),

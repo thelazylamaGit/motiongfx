@@ -13,15 +13,18 @@ use crate::world::SubjectSource;
 /// Writes one action's value into the world, at a [`SampleMode`]:
 /// everything it needs (segment, interpolation, ease, spring, lens and
 /// subject) resolved once, by [`plan`], so sampling looks nothing up.
-pub type Sampler<W> = Box<dyn Fn(&mut W, SampleMode) + Send + Sync>;
+pub(crate) type Sampler<W> =
+    Box<dyn Fn(&mut W, SampleMode) + Send + Sync>;
 
 /// What [`plan`] resolves an action from, once it is baked.
-pub struct PlanCtx<'a> {
+pub(crate) struct PlanCtx<'a> {
+    /// The baked action to sample.
     pub action_id: ActionId,
     /// The action's key, which named the pipeline.
     pub key: ActionKey,
     /// Gives up the action's baked segment to the sampler.
     pub action_table: &'a mut ActionTable,
+    /// Where the action's field finds its lens.
     pub lens_registry: &'a LensRegistry,
 }
 
@@ -29,7 +32,7 @@ pub struct PlanCtx<'a> {
 /// out of the table into the sampler, or `None` if it has nothing to
 /// write: no baked segment or interpolation, or a field or subject
 /// without a registered lens or id.
-pub fn plan<W, I, S, T>(ctx: PlanCtx<'_>) -> Option<Sampler<W>>
+pub(crate) fn plan<W, I, S, T>(ctx: PlanCtx<'_>) -> Option<Sampler<W>>
 where
     W: SubjectSource<I, S>,
     I: SubjectId,

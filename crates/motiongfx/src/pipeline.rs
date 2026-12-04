@@ -1,6 +1,6 @@
 pub mod bake;
 mod func_pointers;
-pub mod sample;
+pub(crate) mod sample;
 
 use core::any::TypeId;
 use core::marker::PhantomData;

@@ -426,6 +426,12 @@ impl TrackFragment {
         self
     }
 
+    /// Compiles into a [`Track`]: its clips grouped by sequence, with
+    /// conflicts and interruptions resolved.
+    ///
+    /// # Panics
+    ///
+    /// If the fragment holds more than `u32::MAX` clips.
     pub fn compile(self) -> Track {
         let mut sequences = self.sequences.merged();
 
@@ -568,8 +574,11 @@ impl TrackFragment {
         // `clip_arena` stays grouped by sequence for the per-field
         // spans; `bake_order` is the same clips in start-time order,
         // ties by `ActionId`.
-        let mut bake_order =
-            (0..clip_arena.len() as u32).collect::<Box<[_]>>();
+        // Clips are indexed by `u32` here, in the clip index and in the
+        // timeline's sample queue.
+        let clip_count = u32::try_from(clip_arena.len())
+            .expect("a track holds at most u32::MAX clips");
+        let mut bake_order = (0..clip_count).collect::<Box<[_]>>();
         bake_order.sort_unstable_by_key(|&i| {
             let clip = &clip_arena[i as usize];
             (clip.start, clip.id)
