@@ -68,3 +68,15 @@ segment back out of the action table, and deduplicated actions shared by
 tracks through a map: compiling cost +11.1% and +11.2%. Building the
 sampler as each clip bakes removed that pass, the table's segment column
 and the map.
+
+## Tried: one sampler list per pipeline type
+
+Storing samplers inline in one typed list per pipeline type, behind a
+trait object per list, instead of boxing each one (2026-12-05, against
+`f373803`) removed the per-clip allocation but made every case slower:
+compiling +0.05% at 1k and +0.44% at 10k (the lists grow by copying their
+samplers, and each clip finds its list by type), sampling +2.2% to +2.4%
+and the frame +1.5% (a list lookup and a bounds check before each write).
+Reverted. Allocation is about 0.86M instructions of compiling 1k objects,
+1.3%; the rest of compiling is lowering animations (54%, a third of it
+preparing springs) and compiling tracks (20%).
