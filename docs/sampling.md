@@ -80,3 +80,20 @@ and the frame +1.5% (a list lookup and a bounds check before each write).
 Reverted. Allocation is about 0.86M instructions of compiling 1k objects,
 1.3%; the rest of compiling is lowering animations (54%, a third of it
 preparing springs) and compiling tracks (20%).
+
+## Candidates, not yet tried
+
+Measured on 1k circles (Scenery's authoring harness) after `f373803`;
+each needs its own A/B before it's kept.
+
+- **The sample queue.** Deciding what to write is now about half of
+  sampling (19M of 39M instructions forward): inserting into the
+  `IndexMap` that keeps one write per field is 9.4M (24%) and sorting it
+  farthest keyframe first 2.8M (7%), more than the samplers' 9M. A
+  cheaper dedupe that keeps the same write order, such as a per-sequence
+  slot instead of hashing each `ActionKey`, is the largest per-frame cost
+  left.
+- **Spring preparation.** `Spring::prepare` is about a third of compiling
+  (21M of 66M), dominated by `exp` and `sincos`. Springs with the same
+  stiffness, damping and mass could share one prepared curve; scenes
+  usually reuse a few settings.
