@@ -97,3 +97,21 @@ each needs its own A/B before it's kept.
   (21M of 66M), dominated by `exp` and `sincos`. Springs with the same
   stiffness, damping and mass could share one prepared curve; scenes
   usually reuse a few settings.
+
+## To verify with Criterion
+
+Both decisions above rest on instruction counts alone, which can't see
+cache effects. Each needs a Criterion run, old and new sides measured back
+to back in one session (Scenery's `scripts/bench.ps1`; time an older
+commit from a worktree with its own `CARGO_TARGET_DIR`), on forward
+sampling and seeking at 10k objects, where samplers no longer fit in
+cache:
+
+- **Samplers resolved at bake** (`ab7cc2d`, `f373803`). Each sampler is
+  a separate allocation, so sampling follows a pointer per clip to
+  scattered memory. The hash lookups it replaced were cache-unfriendly
+  too, and instructions fell 50–58%, so it is very likely faster in time
+  as well, but this hasn't been measured.
+- **One sampler list per pipeline type** (rejected above). It stored
+  samplers side by side in memory, the kind of change that helps the
+  cache. It could be faster in time despite +2.2% to +2.4% instructions.
