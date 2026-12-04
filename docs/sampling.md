@@ -12,12 +12,17 @@ baking.
 
 ## Change
 
-`Timeline::bake_actions` ends by resolving one `Sampler<W>` per action: a
-boxed closure holding the baked segment (moved out of the action table, its
-only reader), interpolation, ease, spring, lens and subject ID. Clips index
-their action's sampler, since a `Track` is `Clone` and one action can play in
-several tracks. The queue records a clip's track and clip-arena index instead
-of its action ID, so `sample_queued_actions` calls the sampler directly.
+Baking a clip now also returns the sampler that writes it: a boxed
+closure holding the clip's segment, its action's interpolation, ease and
+spring, the lens and the subject's ID, all of which baking already had in
+hand. The timeline keeps one per clip in each track's clip arena, and the
+queue records a clip's track and clip-arena index instead of its action ID,
+so `sample_queued_actions` calls the sampler directly.
+
+Segments no longer go into the action table: the sampler owns its clip's
+segment. A `.back()` return that goes back to the end of a clip its
+anchor cut reads that end from the bake's scratch, kept only for clips
+some return names.
 
 The queue, its farthest-keyframe-first order and arbitrary-time seeking are
 unchanged: only how a queued write reaches the world changed.
@@ -35,8 +40,10 @@ Sampling must follow baking, as before (a debug assertion says so).
 
 ## Costs
 
-- One allocation per action for its sampler, at bake time.
-- Baking does the lookups sampling used to do, once per action.
+- One allocation per clip for its sampler, at bake time (about 45% of
+  what baking costs more now).
+- An action played in two tracks (a cloned `Track`) gets a sampler in
+  each, baked against that track.
 - `InterpStorage<T>` is now `Copy` for every `T` (it wraps a function
   pointer; the derive required `T: Copy`).
 
@@ -47,13 +54,17 @@ Instruction counts, callgrind in WSL, through Scenery's harnesses
 
 | Case | Before | After | Change |
 | --- | ---: | ---: | ---: |
-| Frame: sample and paint 1k circles, 60 frames | 68,214,396 | 38,261,983 | -43.9% |
-| Sample forward, 1k | 94,500,020 | 39,536,289 | -58.2% |
-| Sample forward, 10k | 251,143,790 | 115,551,114 | -54.0% |
-| Seek backward, 1k | 105,988,038 | 46,590,381 | -56.0% |
-| Seek backward, 10k | 365,513,582 | 185,658,212 | -49.2% |
-| Compile 1k | 64,328,612 | 71,455,351 | +11.1% |
-| Compile 10k | 643,874,772 | 715,970,063 | +11.2% |
+| Frame: sample and paint 1k circles, 60 frames | 68,214,396 | 38,095,911 | -44.2% |
+| Sample forward, 1k | 94,500,020 | 39,234,955 | -58.5% |
+| Sample forward, 10k | 251,143,790 | 114,428,282 | -54.4% |
+| Seek backward, 1k | 105,988,038 | 46,270,381 | -56.3% |
+| Seek backward, 10k | 365,513,582 | 184,280,516 | -49.6% |
+| Compile 1k | 64,328,612 | 66,255,111 | +3.0% |
+| Compile 10k | 643,874,772 | 659,067,134 | +2.4% |
 
-Compiling pays the lookups once (about 7k instructions per object here);
-sampling saves more than that within the first few frames.
+The first version (`ab7cc2d`) resolved samplers in a separate pass after
+baking, looking up again what baking had just found and moving each
+segment back out of the action table, and deduplicated actions shared by
+tracks through a map: compiling cost +11.1% and +11.2%. Building the
+sampler as each clip bakes removed that pass, the table's segment column
+and the map.

@@ -1094,11 +1094,12 @@ impl Track {
             .map(|&i| &self.clip_arena[i as usize])
     }
 
-    /// [`Self::bake_clips`], each with the fraction of its clip it keeps
-    /// if an interrupting clip cut it.
+    /// [`Self::bake_clips`], each with its index in the clip arena and
+    /// the fraction of its clip it keeps if an interrupting clip cut it.
     pub(crate) fn bake_clips_with_cuts(
         &self,
-    ) -> impl Iterator<Item = (&ActionClip, Option<f32>)> + '_ {
+    ) -> impl Iterator<Item = (usize, &ActionClip, Option<f32>)> + '_
+    {
         self.bake_order.iter().map(|&i| {
             let i = i as usize;
             let cut = self
@@ -1106,7 +1107,7 @@ impl Track {
                 .get(i)
                 .copied()
                 .filter(|&progress| progress < 1.0);
-            (&self.clip_arena[i], cut)
+            (i, &self.clip_arena[i], cut)
         })
     }
 

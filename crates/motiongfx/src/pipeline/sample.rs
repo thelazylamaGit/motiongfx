@@ -1,124 +1,106 @@
 use alloc::boxed::Box;
+use field_path::lens::Lens;
 
 use crate::ThreadSafe;
 use crate::action::{
-    ActionId, ActionKey, ActionTable, EaseStorage, InterpStorage,
-    SampleMode, Segment,
+    ActionId, ActionTable, EaseStorage, InterpStorage, SampleMode,
+    Segment,
 };
-use crate::registry::LensRegistry;
 use crate::spring::SpringStorage;
 use crate::subject::SubjectId;
 use crate::world::SubjectSource;
 
-/// Writes one action's value into the world, at a [`SampleMode`]:
-/// everything it needs (segment, interpolation, ease, spring, lens and
-/// subject) resolved once, by [`plan`], so sampling looks nothing up.
+/// Writes one baked clip's value into the world, at a [`SampleMode`]:
+/// everything it needs (segment, curve, lens and subject) resolved when
+/// the clip bakes, so sampling looks nothing up.
 pub(crate) type Sampler<W> =
     Box<dyn Fn(&mut W, SampleMode) + Send + Sync>;
 
-/// What [`plan`] resolves an action from, once it is baked.
-pub(crate) struct PlanCtx<'a> {
-    /// The baked action to sample.
-    pub action_id: ActionId,
-    /// The action's key, which named the pipeline.
-    pub key: ActionKey,
-    /// Gives up the action's baked segment to the sampler.
-    pub action_table: &'a mut ActionTable,
-    /// Where the action's field finds its lens.
-    pub lens_registry: &'a LensRegistry,
+/// How an action moves along its segment: its interpolation, shaped by
+/// its ease or spring.
+pub(crate) struct Curve<T> {
+    interp: InterpStorage<T>,
+    ease: Option<EaseStorage>,
+    spring: Option<SpringStorage>,
 }
 
-/// Resolves the [`Sampler`] for a baked action, moving its baked segment
-/// out of the table into the sampler, or `None` if it has nothing to
-/// write: no baked segment or interpolation, or a field or subject
-/// without a registered lens or id.
-pub(crate) fn plan<W, I, S, T>(ctx: PlanCtx<'_>) -> Option<Sampler<W>>
+// By hand: deriving would require `T: Clone`, but only function pointers
+// and a spring curve are copied.
+impl<T> Clone for Curve<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Curve<T> {}
+
+impl<T> Curve<T> {
+    /// `id`'s curve, or `None` if it has no interpolation: sampling such
+    /// an action writes nothing, so it only ever shows its end.
+    pub(crate) fn of(
+        action_table: &ActionTable,
+        id: ActionId,
+    ) -> Option<Self>
+    where
+        T: ThreadSafe,
+    {
+        let table = action_table.table();
+        Some(Self {
+            interp: *table.get::<InterpStorage<T>>(&id)?,
+            ease: action_table.ease(&id).copied(),
+            spring: table.get::<SpringStorage>(&id).copied(),
+        })
+    }
+
+    /// The value `progress` of the way along `segment`.
+    pub(crate) fn value_at(
+        &self,
+        segment: &Segment<T>,
+        progress: f32,
+    ) -> T {
+        let t = if let Some(spring) = &self.spring {
+            spring
+                .0
+                .sample(core::time::Duration::from_secs_f64(
+                    f64::from(progress)
+                        * spring.0.duration().as_secs_f64(),
+                ))
+                .position as f32
+        } else {
+            match &self.ease {
+                Some(ease) => ease.0(progress),
+                None => progress,
+            }
+        };
+
+        self.interp.0(&segment.start, &segment.end, t)
+    }
+}
+
+/// The sampler that writes `segment` along `curve` into `subject`'s
+/// field through `lens`.
+pub(crate) fn sampler<W, I, S, T>(
+    segment: Segment<T>,
+    curve: Curve<T>,
+    lens: Lens<S, T>,
+    subject: I,
+) -> Sampler<W>
 where
     W: SubjectSource<I, S>,
     I: SubjectId,
     S: 'static,
     T: Clone + ThreadSafe,
 {
-    let PlanCtx {
-        action_id: id,
-        key,
-        action_table,
-        lens_registry,
-    } = ctx;
-    let table = action_table.table();
-    let interp = *table.get::<InterpStorage<T>>(&id)?;
-    let spring = table.get::<SpringStorage>(&id).copied();
-    let ease = action_table.ease(&id).copied();
-    let lens = lens_registry.get::<S, T>(key.field())?;
-    let &subject =
-        action_table.get_id::<I>(&key.subject_id().uid())?;
-    // Last, so an action that can't be sampled keeps its segment.
-    let segment = action_table.take_segment::<T>(id)?;
-
-    Some(Box::new(move |world: &mut W, mode: SampleMode| {
+    Box::new(move |world: &mut W, mode: SampleMode| {
         // Start and end are copied out: the sampler runs every frame.
         let target = match mode {
             SampleMode::Start => segment.start.clone(),
             SampleMode::End => segment.end.clone(),
-            SampleMode::Interp(t) => value_at(
-                &segment,
-                &interp,
-                ease.as_ref(),
-                spring.as_ref(),
-                t,
-            ),
+            SampleMode::Interp(t) => curve.value_at(&segment, t),
         };
         world.apply_source(subject, |source| {
             *lens.get_mut(source) = target;
         });
-    }))
-}
-
-pub(crate) fn value_at<T>(
-    segment: &Segment<T>,
-    interp: &InterpStorage<T>,
-    ease: Option<&EaseStorage>,
-    spring: Option<&SpringStorage>,
-    progress: f32,
-) -> T {
-    let t = if let Some(spring) = spring {
-        spring
-            .0
-            .sample(core::time::Duration::from_secs_f64(
-                progress as f64 * spring.0.duration().as_secs_f64(),
-            ))
-            .position as f32
-    } else {
-        match ease {
-            Some(ease) => ease.0(progress),
-            None => progress,
-        }
-    };
-
-    interp.0(&segment.start, &segment.end, t)
-}
-
-/// The value an interrupted action had reached when it was cut, `kept`
-/// of the way through its original clip.
-pub(crate) fn cut_value<T: Clone + ThreadSafe>(
-    action_table: &ActionTable,
-    id: ActionId,
-    segment: &Segment<T>,
-    kept: f32,
-) -> T {
-    let table = action_table.table();
-    match table.get::<InterpStorage<T>>(&id) {
-        Some(interp) => value_at(
-            segment,
-            interp,
-            action_table.ease(&id),
-            table.get::<SpringStorage>(&id),
-            kept,
-        ),
-        // Sampling writes nothing for an action without interpolation,
-        // so it only ever shows its end.
-        None => segment.end.clone(),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -126,6 +108,7 @@ mod tests {
     use motiongfx_interp::interpolation::Interpolation;
 
     use super::*;
+    use crate::registry::LensRegistry;
 
     struct MockWorld(f32);
 
@@ -143,45 +126,36 @@ mod tests {
         }
     }
 
-    fn sampler(
-        action_table: &mut ActionTable,
-        lens_registry: &LensRegistry,
-        action_id: ActionId,
+    /// The sampler of an `f32` action from 0 to 10, with `ease` if given.
+    fn sampler_from_0_to_10(
+        ease: Option<motiongfx_interp::ease::EaseFn>,
     ) -> Sampler<MockWorld> {
-        let key =
-            *action_table.key(&action_id).expect("the action exists");
-        plan::<MockWorld, u32, f32, f32>(PlanCtx {
-            action_id,
-            key,
-            action_table,
-            lens_registry,
-        })
-        .expect("the action is baked and its field registered")
+        let path = crate::path!(f32);
+        let field = path.field.untyped();
+        let mut lens_registry = LensRegistry::new();
+        lens_registry.register(path);
+
+        let mut action_table = ActionTable::new();
+        let builder = action_table
+            .add(0u32, field, |x: &f32| *x + 10.0)
+            .with_interp(<f32 as Interpolation<()>>::interp);
+        let id = match ease {
+            Some(ease) => builder.with_ease(ease).id(),
+            None => builder.id(),
+        };
+        let curve = Curve::of(&action_table, id)
+            .expect("the action has an interpolation");
+        let lens = lens_registry
+            .get::<f32, f32>(&field)
+            .expect("the field is registered");
+        sampler(Segment::new(0.0, 10.0), curve, lens, 0u32)
     }
 
     /// The sampler writes the segment's start, end and interpolated
     /// values for the `SampleMode` the queue supplies.
     #[test]
-    fn sample_join_reads_all_required_columns() {
-        let path = crate::path!(f32);
-        let field = path.field.untyped();
-
-        let mut lens_registry = LensRegistry::new();
-        lens_registry.register(path);
-
-        let mut action_table = ActionTable::new();
-        let id = action_table
-            .add(0u32, field, |x: &f32| *x + 10.0)
-            .with_interp(<f32 as Interpolation<()>>::interp)
-            .id();
-        let seg_col = action_table.ensure_segment_column::<f32>();
-        action_table.set_segment_by_column(
-            id,
-            Segment::new(0.0f32, 10.0f32),
-            seg_col,
-        );
-
-        let sample = sampler(&mut action_table, &lens_registry, id);
+    fn writes_start_end_and_interpolated_values() {
+        let sample = sampler_from_0_to_10(None);
         let mut world = MockWorld(0.0);
 
         sample(&mut world, SampleMode::Start);
@@ -194,26 +168,10 @@ mod tests {
 
     /// An action's ease reshapes `t` before interpolating.
     #[test]
-    fn sample_join_applies_custom_ease() {
-        let path = crate::path!(f32);
-        let field = path.field.untyped();
-
-        let mut lens_registry = LensRegistry::new();
-        lens_registry.register(path);
-
-        let mut action_table = ActionTable::new();
-        let id = action_table
-            .add(0u32, field, |x: &f32| *x + 10.0)
-            .with_interp(<f32 as Interpolation<()>>::interp)
-            .with_ease(motiongfx_interp::ease::quad::ease_in)
-            .id();
-        let seg_col = action_table.ensure_segment_column::<f32>();
-        action_table.set_segment_by_column(
-            id,
-            Segment::new(0.0f32, 10.0f32),
-            seg_col,
-        );
-        let sample = sampler(&mut action_table, &lens_registry, id);
+    fn applies_the_actions_ease() {
+        let sample = sampler_from_0_to_10(Some(
+            motiongfx_interp::ease::quad::ease_in,
+        ));
         let mut world = MockWorld(0.0);
         sample(&mut world, SampleMode::Interp(0.5));
 

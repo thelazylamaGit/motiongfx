@@ -6,12 +6,12 @@ use core::any::TypeId;
 use core::marker::PhantomData;
 
 use bake::{BakeClipCtx, bake_clip};
-use func_pointers::{BakeClipFnPtr, PlanFnPtr};
-use sample::{PlanCtx, Sampler, plan};
+use func_pointers::BakeClipFnPtr;
+use sample::Sampler;
 
 use crate::ThreadSafe;
 use crate::action::ActionKey;
-use crate::pipeline::func_pointers::{BakeClipFn, PlanFn};
+use crate::pipeline::func_pointers::BakeClipFn;
 use crate::subject::SubjectId;
 use crate::world::SubjectSource;
 
@@ -107,7 +107,6 @@ impl PipelineKey {
 #[derive(Debug, Clone, Copy)]
 pub struct Pipeline<W, I, S, T> {
     bake_clip: BakeClipFn<W>,
-    plan: PlanFn<W>,
     #[expect(clippy::type_complexity)]
     _marker: PhantomData<fn() -> (I, S, T)>,
 }
@@ -122,7 +121,6 @@ impl<W, I, S, T> Pipeline<W, I, S, T> {
     {
         Self {
             bake_clip: bake_clip::<W, I, S, T>,
-            plan: plan::<W, I, S, T>,
             _marker: PhantomData,
         }
     }
@@ -130,7 +128,6 @@ impl<W, I, S, T> Pipeline<W, I, S, T> {
     pub fn untyped(&self) -> PipelineUntyped {
         PipelineUntyped {
             bake_clip: BakeClipFnPtr::new(self.bake_clip),
-            plan: PlanFnPtr::new(self.plan),
         }
     }
 }
@@ -150,26 +147,17 @@ where
 #[derive(Debug, Clone, Copy)]
 pub struct PipelineUntyped {
     bake_clip: BakeClipFnPtr,
-    plan: PlanFnPtr,
 }
 
 impl PipelineUntyped {
     /// # Safety
     ///
     /// `W` must match the type used when registering this pipeline.
-    pub(crate) unsafe fn bake_clip<W>(&self, ctx: BakeClipCtx<W>) {
-        let f = unsafe { self.bake_clip.typed_unchecked::<W>() };
-        f(ctx)
-    }
-
-    /// # Safety
-    ///
-    /// `W` must match the type used when registering this pipeline.
-    pub(crate) unsafe fn plan<W>(
+    pub(crate) unsafe fn bake_clip<W>(
         &self,
-        ctx: PlanCtx<'_>,
+        ctx: BakeClipCtx<'_, W>,
     ) -> Option<Sampler<W>> {
-        let f = unsafe { self.plan.typed_unchecked::<W>() };
+        let f = unsafe { self.bake_clip.typed_unchecked::<W>() };
         f(ctx)
     }
 }

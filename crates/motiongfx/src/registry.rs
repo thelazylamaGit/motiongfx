@@ -7,7 +7,7 @@ use hashbrown::HashMap;
 
 use crate::ThreadSafe;
 use crate::pipeline::bake::BakeClipCtx;
-use crate::pipeline::sample::{PlanCtx, Sampler};
+use crate::pipeline::sample::Sampler;
 use crate::pipeline::{
     Pipeline, PipelineHandle, PipelineKey, PipelineUntyped,
 };
@@ -104,38 +104,22 @@ impl PipelineRegistry {
         }
     }
 
+    /// Bakes one clip through the pipeline `key` names and returns its
+    /// sampler, or `None` if the clip has nothing to write.
     pub(crate) fn bake_clip<W: 'static>(
         &self,
         key: &PipelineKey,
-        ctx: BakeClipCtx<W>,
-    ) -> bool {
-        if key.world_id() != TypeId::of::<W>() {
-            return false;
-        }
-
-        if let Some(pipeline) = self.pipelines.get(key) {
-            // SAFETY: verified above that key.world_id == TypeId::of::<W>().
-            unsafe { pipeline.bake_clip(ctx) };
-            return true;
-        }
-
-        false
-    }
-
-    /// Resolves the sampler for a baked action through the pipeline
-    /// `key` names. `None` if there is no such pipeline for `W`, or the
-    /// action has nothing to write.
-    pub(crate) fn plan<W: 'static>(
-        &self,
-        key: &PipelineKey,
-        ctx: PlanCtx<'_>,
+        ctx: BakeClipCtx<'_, W>,
     ) -> Option<Sampler<W>> {
-        if key.world_id() != TypeId::of::<W>() {
-            return None;
-        }
-        let pipeline = self.pipelines.get(key)?;
-        // SAFETY: verified above that key.world_id == TypeId::of::<W>().
-        unsafe { pipeline.plan(ctx) }
+        let pipeline = (key.world_id() == TypeId::of::<W>())
+            .then(|| self.pipelines.get(key))
+            .flatten();
+        debug_assert!(
+            pipeline.is_some(),
+            "pipeline not found for key {key:?}"
+        );
+        // SAFETY: only found when key.world_id == TypeId::of::<W>().
+        unsafe { pipeline?.bake_clip(ctx) }
     }
 
     /// Register a [`Pipeline`].

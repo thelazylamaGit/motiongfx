@@ -13,7 +13,7 @@ use super::id_registry::{
 };
 use super::{
     Action, ActionClip, ActionKey, ActionStorage, EaseStorage,
-    FixedTarget, InterpFn, InterpStorage, Segment, UntypedSubjectId,
+    FixedTarget, InterpFn, InterpStorage, UntypedSubjectId,
 };
 use crate::ThreadSafe;
 use crate::resources::Resources;
@@ -200,31 +200,6 @@ impl ActionTable {
     /// cached column.
     pub(crate) fn ease(&self, id: &ActionId) -> Option<&EaseStorage> {
         self.table.get_by_column::<EaseStorage>(self.ease_col, id)
-    }
-
-    /// Get-or-create the [`Segment<T>`] column, cached by bake.
-    pub(crate) fn ensure_segment_column<T: ThreadSafe>(
-        &mut self,
-    ) -> ColumnId {
-        self.table.ensure_column::<Segment<T>>()
-    }
-
-    /// Moves `id`'s baked [`Segment`] out, for its sampler to own.
-    pub(crate) fn take_segment<T: ThreadSafe>(
-        &mut self,
-        id: ActionId,
-    ) -> Option<Segment<T>> {
-        self.table.remove::<Segment<T>>(&id)
-    }
-
-    /// Write a segment through a cached [`Segment`] column.
-    pub(crate) fn set_segment_by_column<T: ThreadSafe>(
-        &mut self,
-        id: ActionId,
-        segment: Segment<T>,
-        col: ColumnId,
-    ) {
-        self.table.insert_by_column(id, segment, col);
     }
 }
 

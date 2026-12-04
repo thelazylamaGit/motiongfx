@@ -5,7 +5,7 @@ use crate::ThreadSafe;
 use crate::action::{
     ActionId, ActionTable, Segment, UntypedSubjectId,
 };
-use crate::pipeline::sample::cut_value;
+use crate::pipeline::sample::{Curve, Sampler, sampler};
 use crate::registry::LensRegistry;
 use crate::subject::SubjectId;
 use crate::track::{Base, Capture, Returns};
@@ -16,8 +16,17 @@ use crate::world::SubjectSource;
 #[derive(Default)]
 pub struct BakeScratch {
     sources: TypeTable<UntypedSubjectId>,
+    returns: ReturnValues,
+}
+
+/// What a track's returns go back to, kept while its clips bake.
+#[derive(Default)]
+struct ReturnValues {
     /// Each return's base, kept when its anchor bakes.
     bases: TypeTable<ActionId>,
+    /// The end of each clip a return goes back to
+    /// ([`Base::Target`]), kept when it bakes.
+    ends: TypeTable<ActionId>,
 }
 
 impl BakeScratch {
@@ -43,7 +52,7 @@ impl BakeScratch {
     }
 }
 
-pub struct BakeClipCtx<'a, W> {
+pub(crate) struct BakeClipCtx<'a, W> {
     pub world: &'a W,
     pub subject: UntypedSubjectId,
     pub field: UntypedField,
@@ -52,38 +61,39 @@ pub struct BakeClipCtx<'a, W> {
     /// clip cut it.
     pub cut: Option<f32>,
     /// The track's returns, or `None` if it has none.
-    pub(crate) returns: Option<&'a Returns>,
+    pub returns: Option<&'a Returns>,
     pub scratch: &'a mut BakeScratch,
-    pub action_table: &'a mut ActionTable,
+    pub action_table: &'a ActionTable,
     pub lens_registry: &'a LensRegistry,
 }
 
 /// Bakes one clip's [`Segment`] against the source's working copy, so
-/// it composes on top of every earlier clip. A cut clip leaves the value
-/// it reached at the cut, where its interrupting clip starts.
-pub fn bake_clip<W, I, S, T>(ctx: BakeClipCtx<'_, W>)
+/// it composes on top of every earlier clip, and returns the sampler
+/// that writes it. A cut clip leaves the value it reached at the cut,
+/// where its interrupting clip starts.
+///
+/// `None` if the clip has nothing to write: its subject, lens, source or
+/// target is missing, or its action has no interpolation.
+pub(crate) fn bake_clip<W, I, S, T>(
+    ctx: BakeClipCtx<'_, W>,
+) -> Option<Sampler<W>>
 where
     W: SubjectSource<I, S>,
     I: SubjectId,
     S: Clone + ThreadSafe,
     T: Clone + ThreadSafe,
 {
-    let Some(&subject_id) =
-        ctx.action_table.get_id::<I>(&ctx.subject.uid())
-    else {
-        return;
-    };
-    let Some(lens) = ctx.lens_registry.get::<S, T>(&ctx.field) else {
-        return;
-    };
-    let BakeScratch { sources, bases } = ctx.scratch;
-    let Some(source) =
+    let &subject_id =
+        ctx.action_table.get_id::<I>(&ctx.subject.uid())?;
+    let lens = ctx.lens_registry.get::<S, T>(&ctx.field)?;
+    let BakeScratch {
+        sources,
+        returns: kept,
+    } = ctx.scratch;
+    let source =
         BakeScratch::source::<S>(sources, ctx.subject, || {
             ctx.world.get_source(subject_id).cloned()
-        })
-    else {
-        return;
-    };
+        })?;
     let start = lens.get_ref(source).clone();
 
     let end = match ctx.returns {
@@ -91,32 +101,30 @@ where
         Some(returns) => target_with_returns(
             returns,
             ctx.action_table,
-            bases,
+            kept,
             ctx.action_id,
             &*source,
             &start,
             |source: &S| lens.get_ref(source).clone(),
         ),
-    };
-    let Some(end) = end else {
-        return;
-    };
+    }?;
     let segment = Segment::new(start, end);
-    let reached = match ctx.cut {
-        Some(kept) => {
-            cut_value(ctx.action_table, ctx.action_id, &segment, kept)
-        }
-        None => segment.end.clone(),
+    let curve = Curve::of(ctx.action_table, ctx.action_id);
+    *lens.get_mut(source) = match (ctx.cut, curve) {
+        (Some(kept), Some(curve)) => curve.value_at(&segment, kept),
+        // An action without a curve only ever shows its end.
+        _ => segment.end.clone(),
     };
+    // A later return goes back to this clip's end: the sampler takes the
+    // segment, so the scratch keeps its own copy of the end.
+    if ctx
+        .returns
+        .is_some_and(|returns| returns.is_target(ctx.action_id))
+    {
+        kept.ends.insert(ctx.action_id, segment.end.clone());
+    }
 
-    let seg_col = ctx.action_table.ensure_segment_column::<T>();
-    ctx.action_table.set_segment_by_column(
-        ctx.action_id,
-        segment,
-        seg_col,
-    );
-
-    *lens.get_mut(source) = reached;
+    Some(sampler(segment, curve?, lens, subject_id))
 }
 
 /// The end of action `id` from `start`: its closure's result, or its
@@ -146,7 +154,7 @@ fn target_with_returns<
 >(
     returns: &Returns,
     action_table: &ActionTable,
-    bases: &mut TypeTable<ActionId>,
+    kept: &mut ReturnValues,
     id: ActionId,
     source: &S,
     start: &T,
@@ -157,10 +165,10 @@ fn target_with_returns<
     for &(_, ret, capture) in returns.anchored_at(id) {
         match capture {
             Capture::Value => {
-                bases.insert(ret, start.clone());
+                kept.bases.insert(ret, start.clone());
             }
             Capture::Source => {
-                bases.insert(ret, source.clone());
+                kept.bases.insert(ret, source.clone());
             }
         }
     }
@@ -180,10 +188,8 @@ fn target_with_returns<
                 None => break,
             },
             Base::Target(cut) => {
-                if let Some(segment) =
-                    action_table.table().get::<Segment<T>>(&cut)
-                {
-                    return Some(segment.end.clone());
+                if let Some(end) = kept.ends.get::<T>(&cut) {
+                    return Some(end.clone());
                 }
                 break;
             }
@@ -192,9 +198,10 @@ fn target_with_returns<
     }
     // What `ret`'s anchor captured; a return whose anchor never baked
     // goes back to where it starts.
-    let captured = bases
+    let captured = kept
+        .bases
         .get::<T>(&ret)
         .cloned()
-        .or_else(|| bases.get::<S>(&ret).map(&field_of));
+        .or_else(|| kept.bases.get::<S>(&ret).map(&field_of));
     Some(captured.unwrap_or_else(|| start.clone()))
 }

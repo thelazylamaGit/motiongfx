@@ -1,5 +1,5 @@
 use crate::pipeline::bake::BakeClipCtx;
-use crate::pipeline::sample::{PlanCtx, Sampler};
+use crate::pipeline::sample::Sampler;
 
 /// A type-erased per-clip bake function pointer.
 #[derive(Debug, Clone, Copy)]
@@ -23,27 +23,7 @@ impl BakeClipFnPtr {
     }
 }
 
-/// A type-erased sample function pointer.
-#[derive(Debug, Clone, Copy)]
-pub struct PlanFnPtr(*const ());
-
-unsafe impl Send for PlanFnPtr {}
-unsafe impl Sync for PlanFnPtr {}
-
-impl PlanFnPtr {
-    pub const fn new<W>(f: PlanFn<W>) -> Self {
-        Self(f as *const ())
-    }
-
-    /// # Safety
-    ///
-    /// `W` must match the type used when constructing this pointer.
-    pub const unsafe fn typed_unchecked<W>(&self) -> PlanFn<W> {
-        unsafe {
-            core::mem::transmute::<*const (), PlanFn<W>>(self.0)
-        }
-    }
-}
-
-pub type BakeClipFn<W> = fn(BakeClipCtx<'_, W>);
-pub type PlanFn<W> = fn(PlanCtx<'_>) -> Option<Sampler<W>>;
+/// Bakes one clip and returns its sampler; see
+/// [`bake_clip`](crate::pipeline::bake::bake_clip).
+pub(crate) type BakeClipFn<W> =
+    fn(BakeClipCtx<'_, W>) -> Option<Sampler<W>>;

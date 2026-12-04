@@ -16,25 +16,25 @@ use crate::action::{
     InterpActionBuilder, SampleMode,
 };
 use crate::pipeline::bake::{BakeClipCtx, BakeScratch};
-use crate::pipeline::sample::{PlanCtx, Sampler};
+use crate::pipeline::sample::Sampler;
 use crate::pipeline::{PipelineKey, Range};
 use crate::registry::Registry;
 use crate::subject::SubjectId;
 use crate::track::{Span, Track, TrackList};
 use crate::world::SubjectSource;
 
+/// One track's samplers, per clip in its clip arena.
+type TrackSamplers<W> = Box<[Option<Sampler<W>>]>;
+
 pub struct Timeline<W> {
     action_table: ActionTable,
     /// Track length is guaranteed to be at least 1 by construction.
     /// See [`TimelineBuilder::compile()`].
     tracks: Box<[Track]>,
-    /// What writes each action's value, resolved once by
-    /// [`Timeline::bake_actions`] so sampling looks nothing up.
-    samplers: Box<[Sampler<W>]>,
-    /// Per track, per clip in its clip arena: its action's index in
-    /// `samplers`, or `None` if it has nothing to write. Tracks can share
-    /// actions, so clips index samplers rather than own them.
-    clip_samplers: Box<[Box<[Option<u32>]>]>,
+    /// Per track, per clip in its clip arena: what writes the clip's
+    /// value, made when [`Timeline::bake_actions`] baked it so sampling
+    /// looks nothing up. `None` if the clip has nothing to write.
+    samplers: Box<[TrackSamplers<W>]>,
     /// Fields to sample this frame, deduped per field and ordered so
     /// overlapping writes to aliasing memory resolve deterministically.
     queue: IndexMap<ActionKey, QueuedSample, DefaultHashBuilder>,
@@ -229,90 +229,51 @@ fn queue_sequence(
 }
 
 impl<W: 'static> Timeline<W> {
-    /// Bakes every clip's [`Segment`](crate::action::Segment). Clips
-    /// are visited in start-time order over a per-track working copy
-    /// of each source, so an action composes on top of every earlier
-    /// one.
+    /// Bakes every clip's [`Segment`](crate::action::Segment) into the
+    /// sampler that writes it. Clips are visited in start-time order over
+    /// a per-track working copy of each source, so an action composes on
+    /// top of every earlier one.
     pub fn bake_actions(
         &mut self,
         registry: &Registry,
         subject_world: &W,
     ) {
-        for track in self.tracks.iter() {
-            let mut scratch = BakeScratch::default();
-            let returns = Some(track.returns())
-                .filter(|returns| !returns.is_empty());
-
-            for (clip, cut) in track.bake_clips_with_cuts() {
-                let Some(key) =
-                    self.action_table.key(&clip.id).copied()
-                else {
-                    continue;
-                };
-                let pkey = PipelineKey::from_action_key::<W>(key);
-                let ok = registry.pipeline.bake_clip(
-                    &pkey,
-                    BakeClipCtx {
-                        world: subject_world,
-                        subject: *key.subject_id(),
-                        field: *key.field(),
-                        action_id: clip.id,
-                        cut,
-                        returns,
-                        scratch: &mut scratch,
-                        action_table: &mut self.action_table,
-                        lens_registry: &registry.lens,
-                    },
-                );
-                debug_assert!(
-                    ok,
-                    "pipeline not found for key {pkey:?}"
-                );
-            }
-        }
-
-        // Every segment is final now: move each into its action's
-        // sampler, once per action however many clips play it.
-        let clips: usize = self
-            .tracks
-            .iter()
-            .map(|track| track.clip_arena().len())
-            .sum();
-        let mut samplers = Vec::with_capacity(clips);
-        let mut planned =
-            HashMap::<ActionId, Option<u32>>::with_capacity(clips);
-        let mut plan = |id: ActionId| {
-            *planned.entry(id).or_insert_with(|| {
-                let key = *self.action_table.key(&id)?;
-                let sampler = registry.pipeline.plan(
-                    &PipelineKey::from_action_key::<W>(key),
-                    PlanCtx {
-                        action_id: id,
-                        key,
-                        action_table: &mut self.action_table,
-                        lens_registry: &registry.lens,
-                    },
-                )?;
-                let index = u32::try_from(samplers.len()).expect(
-                    "a timeline holds at most u32::MAX actions",
-                );
-                samplers.push(sampler);
-                Some(index)
-            })
-        };
-        let clip_samplers = self
+        let action_table = &self.action_table;
+        self.samplers = self
             .tracks
             .iter()
             .map(|track| {
-                track
-                    .clip_arena()
-                    .iter()
-                    .map(|clip| plan(clip.id))
-                    .collect()
+                let mut scratch = BakeScratch::default();
+                let returns = Some(track.returns())
+                    .filter(|returns| !returns.is_empty());
+                let mut samplers = Vec::new();
+                samplers
+                    .resize_with(track.clip_arena().len(), || None);
+
+                for (index, clip, cut) in track.bake_clips_with_cuts()
+                {
+                    let Some(&key) = action_table.key(&clip.id)
+                    else {
+                        continue;
+                    };
+                    samplers[index] = registry.pipeline.bake_clip(
+                        &PipelineKey::from_action_key::<W>(key),
+                        BakeClipCtx {
+                            world: subject_world,
+                            subject: *key.subject_id(),
+                            field: *key.field(),
+                            action_id: clip.id,
+                            cut,
+                            returns,
+                            scratch: &mut scratch,
+                            action_table,
+                            lens_registry: &registry.lens,
+                        },
+                    );
+                }
+                samplers.into_boxed_slice()
             })
             .collect();
-        self.clip_samplers = clip_samplers;
-        self.samplers = samplers.into_boxed_slice();
     }
 
     /// Determines which actions are active at the current target time
@@ -445,24 +406,20 @@ impl<W: 'static> Timeline<W> {
     /// after baking.
     pub fn sample_queued_actions(&self, subject_world: &mut W) {
         debug_assert_eq!(
-            self.clip_samplers.len(),
+            self.samplers.len(),
             self.tracks.len(),
             "sample only after bake_actions"
         );
         for queued in self.queue.values() {
             let sampler = self
-                .clip_samplers
+                .samplers
                 .get(queued.track as usize)
                 .and_then(|clips| clips.get(queued.clip as usize))
-                .copied()
-                .flatten();
-            // `None`: the action has nothing to write, such as one
-            // without interpolation.
-            if let Some(index) = sampler {
-                (self.samplers[index as usize])(
-                    subject_world,
-                    queued.mode,
-                );
+                .and_then(Option::as_ref);
+            // `None`: the clip has nothing to write, such as one whose
+            // action has no interpolation.
+            if let Some(sampler) = sampler {
+                sampler(subject_world, queued.mode);
             }
         }
     }
@@ -886,7 +843,6 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
             action_table: self.action_table,
             tracks,
             samplers: Box::new([]),
-            clip_samplers: Box::new([]),
             queue: IndexMap::default(),
             touched: Vec::new(),
             curr_time: Duration::ZERO,

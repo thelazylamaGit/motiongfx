@@ -50,6 +50,9 @@ pub(crate) struct Returns {
     anchored: Box<[(ActionId, ActionId, Capture)]>,
     /// Every return with its base, sorted by return.
     bases: Box<[(ActionId, Base)]>,
+    /// Every clip some return's [`Base::Target`] names, sorted: those
+    /// whose end baking keeps.
+    targets: Box<[ActionId]>,
 }
 
 impl Returns {
@@ -68,6 +71,12 @@ impl Returns {
         let len = self.anchored[start..]
             .partition_point(|&(a, ..)| a == anchor);
         &self.anchored[start..start + len]
+    }
+
+    /// Whether a return goes back to clip `id`'s end
+    /// ([`Base::Target`]), so baking must keep it.
+    pub fn is_target(&self, id: ActionId) -> bool {
+        self.targets.binary_search(&id).is_ok()
     }
 
     /// Where return `id` goes back to, or `None` if `id` isn't a return.
@@ -178,9 +187,19 @@ pub(crate) fn resolve(
     }
     anchored.sort_unstable_by_key(|&(anchor, ret, _)| (anchor, ret));
     bases.sort_unstable_by_key(|&(ret, _)| ret);
+    let mut targets = bases
+        .iter()
+        .filter_map(|&(_, base)| match base {
+            Base::Target(cut) => Some(cut),
+            Base::Start | Base::Return(_) => None,
+        })
+        .collect::<Vec<_>>();
+    targets.sort_unstable();
+    targets.dedup();
 
     Returns {
         anchored: anchored.into_boxed_slice(),
         bases: bases.into_boxed_slice(),
+        targets: targets.into_boxed_slice(),
     }
 }
