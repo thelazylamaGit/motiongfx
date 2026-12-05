@@ -1,7 +1,8 @@
 //! Core spring actions. Finite analytical clips use existing track ordering.
 use crate::{action::InterpActionBuilder, track::TrackFragment};
 pub use motiongfx_interp::spring::{
-    Spring, SpringCurve, SpringError, SpringSample, SpringValue,
+    PhysicalSpring, Spring, SpringCurve, SpringError, SpringSample,
+    SpringValue, TimedSpring, presets,
 };
 
 /// A spring has no `.with_ease` or explicit-duration `.play(duration)` method.
