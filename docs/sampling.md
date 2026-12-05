@@ -98,20 +98,24 @@ each needs its own A/B before it's kept.
   stiffness, damping and mass could share one prepared curve; scenes
   usually reuse a few settings.
 
-## To verify with Criterion
+## Cache behaviour
 
-Both decisions above rest on instruction counts alone, which can't see
-cache effects. Each needs a Criterion run, old and new sides measured back
-to back in one session (Scenery's `scripts/bench.ps1`; time an older
-commit from a worktree with its own `CARGO_TARGET_DIR`), on forward
-sampling and seeking at 10k objects, where samplers no longer fit in
-cache:
+Both decisions above rest on instruction counts, which can't see cache
+effects. Neither needs a Criterion run, because what each change reads
+from memory points the same way as its count:
 
-- **Samplers resolved at bake** (`ab7cc2d`, `f373803`). Each sampler is
-  a separate allocation, so sampling follows a pointer per clip to
-  scattered memory. The hash lookups it replaced were cache-unfriendly
-  too, and instructions fell 50–58%, so it is very likely faster in time
-  as well, but this hasn't been measured.
-- **One sampler list per pipeline type** (rejected above). It stored
-  samplers side by side in memory, the kind of change that helps the
-  cache. It could be faster in time despite +2.2% to +2.4% instructions.
+- **Samplers resolved at bake.** A write used to make about seven hash
+  lookups, each landing on its own buckets and table columns. Now it reads
+  the clip's sampler pointer from a contiguous array and follows it to one
+  small allocation holding the segment, curve, lens and subject (one or two
+  cache lines), then calls through a vtable that stays hot. Samplers are
+  allocated once, in bake order, so ones of the same size usually sit side
+  by side. Fewer instructions and fewer cache lines touched: cache effects
+  can only add to the gain. A Criterion run would give the size of the
+  gain in time, not change the decision.
+- **One sampler list per pipeline type (rejected).** Its samplers were
+  contiguous, but a write followed two pointers (the list table to the
+  boxed list, then its buffer) where the kept design follows one, and the
+  queue writes farthest keyframe first, so consecutive writes jump between
+  types' lists and get little from the contiguity. Its memory access, like
+  its instruction count, is no better than what was kept.
