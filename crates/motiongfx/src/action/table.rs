@@ -261,7 +261,12 @@ pub struct InterpActionBuilder<'w, T> {
 }
 
 impl<T> InterpActionBuilder<'_, T> {
-    pub(crate) fn play_spring(
+    /// Play along a spring curve already prepared with
+    /// [`Spring::prepare`](crate::spring::Spring::prepare), taking the
+    /// curve's settle duration. Preparing searches numerically for when the
+    /// spring settles, so actions with the same settings can share one
+    /// curve instead of each preparing their own.
+    pub fn play_spring(
         self,
         curve: crate::spring::SpringCurve,
     ) -> TrackFragment {

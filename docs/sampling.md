@@ -93,10 +93,13 @@ each needs its own A/B before it's kept.
   cheaper dedupe that keeps the same write order, such as a per-sequence
   slot instead of hashing each `ActionKey`, is the largest per-frame cost
   left.
-- **Spring preparation.** `Spring::prepare` is about a third of compiling
-  (21M of 66M), dominated by `exp` and `sincos`. Springs with the same
-  stiffness, damping and mass could share one prepared curve; scenes
-  usually reuse a few settings.
+- **Spring preparation (done, 2026-12-05).** `Spring::prepare` was about
+  a third of compiling (21M of 66M), dominated by `exp` and `sincos`, and
+  ran once per action even when every action used the same settings.
+  `InterpActionBuilder::play_spring` is now public, so an integration can
+  prepare each distinct setting once and share the curve; Scenery keeps
+  its 16 most recent settings while compiling. Compiling 1k and 10k
+  circles: −32.0% and −32.2% instructions, sampling unchanged.
 
 ## Cache behaviour
 

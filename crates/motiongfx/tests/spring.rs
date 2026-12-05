@@ -61,6 +61,28 @@ fn core_springs_match_the_public_sampler_and_reconstruct_chained_actions()
 }
 
 #[test]
+fn a_prepared_curve_plays_as_its_settings_do() {
+    let settings = Spring::physical().damping(6.0);
+    let curve = settings.prepare().unwrap();
+    let mut registry = Registry::new();
+    let mut world = World::default();
+    let mut b = registry.create_builder::<World>();
+    let prepared = b
+        .act_builder(0, path!(State.x), |_| 100.0)
+        .with_interp(<f64 as Interpolation<()>>::interp)
+        .play_spring(curve);
+    let mut timeline = b.compile(prepared.compile());
+    timeline.bake_actions(&registry, &world);
+    for time in
+        [ms(0), ms(250), curve.duration() / 2, curve.duration()]
+    {
+        sample(&mut timeline, &mut world, time);
+        let expected = 100.0 * curve.sample(time).position;
+        assert!((world.0.x - expected).abs() < 0.0001, "{time:?}");
+    }
+}
+
+#[test]
 fn overlapping_springs_follow_existing_later_action_wins_policy() {
     for spring_first in [true, false] {
         let mut registry = Registry::new();
