@@ -1,10 +1,10 @@
 # Working on this MotionGfx fork
 
 This fork holds MotionGfx's core crates (`motiongfx`, `motiongfx_interp`,
-`peniko_motiongfx`, `motiongfx_scene`) and the parked Bevy crates. Its
-additions to upstream (springs, interruptions, cues, `.back()` and faster
-sampling) are designed in [docs/](docs); keep each one offerable upstream as
-its own change.
+`peniko_motiongfx`, `motiongfx_scene`), upstream's examples and the Bevy
+integration. Its additions to upstream (springs, interruptions, cues,
+`.back()` and faster sampling) are designed in [docs/](docs); keep each one
+offerable upstream as its own change.
 
 Its main user is [Scenery](https://github.com/thelazylamaGit/Scenery),
 checked out at `../../Scenery`, which holds the native authoring layer
@@ -37,9 +37,13 @@ apply. Comments explain *why*. Measurements and design history belong in
 
 ## Verification
 
-Never run workspace-wide commands (`--workspace`): the Bevy crates
-(`bevy_motiongfx`, `bevy_examples`) and `velyst_motiongfx` are parked
-outside the workspace and outside this work.
+Check only the packages a change touches, never workspace-wide
+(`--workspace`). The Bevy crates (`bevy_motiongfx`, `bevy_examples`) are
+workspace members so they can be run by hand, but they're slow to build and
+outside this work: build and test them only when a change touches them, or
+breaks them through a core API they use. `velyst_motiongfx` stays parked
+outside the workspace. Upstream's `vello_winit_example` builds with the
+core: check it (`-p vello_winit_example`) when a core API it uses changes.
 
 ```sh
 P="-p motiongfx -p motiongfx_interp -p peniko_motiongfx"

@@ -4,11 +4,6 @@ members = ["crates/*", "examples/*", ]
 exclude = [
   # Parked until velyst and bevy_vello support Bevy 0.20.
   "crates/velyst_motiongfx",
-  # Parked so tooling (rust-analyzer, `--workspace` builds) doesn't load Bevy's
-  # dependency graph; the Vello/Winit path doesn't use it. Move these back into
-  # `members` to work on the Bevy integration again.
-  "crates/bevy_motiongfx",
-  "examples/bevy_examples",
 ]
 
 [workspace.package]
