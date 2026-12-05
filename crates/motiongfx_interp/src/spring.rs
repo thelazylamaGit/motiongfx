@@ -9,7 +9,6 @@
 //! normalized displacement and normalized displacement per second, so when
 //! a spring settles doesn't depend on how far it travels. This is not a live
 //! simulator.
-use crate::interpolation::Interpolation;
 use core::{fmt, time::Duration};
 
 const MAX_SECONDS: f64 = 3600.0;
@@ -236,54 +235,6 @@ impl From<PhysicalSpring> for Spring {
 impl From<TimedSpring> for Spring {
     fn from(s: TimedSpring) -> Self {
         Self::Timed(s)
-    }
-}
-
-/// Blends settings of the same kind, so spring settings animate like any
-/// other value, such as a graph morphing from one spring to another. It
-/// changes the settings, never a spring already prepared from them.
-/// Progress is clamped to `0..=1`, so valid settings blend into valid
-/// settings; settings of different kinds switch at the end rather than
-/// mixing units.
-impl Interpolation<()> for Spring {
-    fn interp(a: &Self, b: &Self, t: f32) -> Self {
-        if t.is_nan() || t <= 0.0 {
-            return *a;
-        }
-        if t >= 1.0 {
-            return *b;
-        }
-        let t = f64::from(t);
-        let mix = |a: f64, b: f64| a + (b - a) * t;
-        let rest = |a: Rest, b: Rest| Rest {
-            delta: mix(a.delta, b.delta),
-            speed: mix(a.speed, b.speed),
-        };
-        match (*a, *b) {
-            (Self::Physical(a), Self::Physical(b)) => {
-                Self::Physical(PhysicalSpring {
-                    stiffness: mix(a.stiffness, b.stiffness),
-                    bounce: mix(a.bounce, b.bounce),
-                    rest: rest(a.rest, b.rest),
-                })
-            }
-            (Self::Timed(a), Self::Timed(b)) => {
-                Self::Timed(TimedSpring {
-                    // Interpolate the difference, keeping precision near
-                    // large times.
-                    duration: if a.duration <= b.duration {
-                        a.duration
-                            + (b.duration - a.duration).mul_f64(t)
-                    } else {
-                        a.duration
-                            - (a.duration - b.duration).mul_f64(t)
-                    },
-                    bounce: mix(a.bounce, b.bounce),
-                    rest: rest(a.rest, b.rest),
-                })
-            }
-            _ => *a,
-        }
     }
 }
 

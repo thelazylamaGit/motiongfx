@@ -72,7 +72,7 @@ rest tolerances they settle in about 0.78 s, 0.75 s and 0.87 s. For an exact
 end with the same feel, use a timed spring with the same bounce. Presets
 adjust like any setting: `presets::SNAPPY.bounce(0.2)`.
 
-### Removed: visual springs and arrival
+### Removed: visual springs, arrival, settings interpolation
 
 The first version (2026-11-13) also had `Spring::visual(duration)`, Motion's
 `visualDuration`: SwiftUI's perceptual duration, scaled by 1.2. Its duration
@@ -83,15 +83,18 @@ first 95% crossing, computed by a 64-step search on every `prepare` but read
 only by tests), `settle_duration` (`prepare()?.duration()`), and damping
 and mass.
 
-### Animating settings
-
-`Spring` implements `Interpolation<()>`, so spring settings animate like any
-other value (`signal(spring).to(other)`): a scene explaining springs can morph
-a graph from one setting to another. Same-kind settings blend every parameter,
-including duration and rest tolerances; different kinds switch at the end
-rather than mixing units. Animating settings changes the settings, never a
-spring already prepared from them: a spring action keeps the coefficients it
-was prepared with when the scene compiled.
+The `Interpolation` impl that blended settings, so a signal of spring
+settings could animate, was also removed. A spring action takes fixed
+settings, and a prepared spring keeps its coefficients, so animating
+settings could only feed graphs and labels, never motion; its one user, the
+curve demo, now shows the presets instead. It looked like it should affect
+springs and couldn't. Bring it back with springs that read their settings
+from a signal when they start: then animating settings changes motion,
+for example a staggered row of springs each a little bouncier than the
+last. That stays exact and seekable, since signals are timeline values
+readable when compiling. Changing settings during a spring's motion is a
+different feature: it has no closed form, so it would need simulating from
+the spring's start on every sample or precomputing frames.
 
 ### Settling
 
