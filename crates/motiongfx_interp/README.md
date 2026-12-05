@@ -61,13 +61,15 @@ reuses the built-in integer impls under a marker.
 
 ## Analytical springs
 
-`spring::Spring` provides separate physical, visual and timed configuration types.
-`prepare` validates settings once and returns a Copy analytical sampler:
+`spring::Spring` describes a spring by its speed and its bounce, in one of
+two ways: `Spring::physical(stiffness)` ends when the spring settles, and
+`Spring::timed(duration)` settles in exactly that time. `prepare` validates
+settings once and returns a Copy analytical sampler:
 
 ```rust
 use motiongfx_interp::spring::Spring;
 use core::time::Duration;
-let curve = Spring::visual(Duration::from_millis(500))
+let curve = Spring::physical(170.0)
     .bounce(0.25).rest_delta(0.001).rest_speed(0.01).prepare()?;
 let sample = curve.sample(Duration::from_millis(200));
 assert!(sample.position.is_finite() && sample.velocity.is_finite());
@@ -80,14 +82,13 @@ assert_eq!(timed.duration(), Duration::from_millis(500));
 Core actions accept settings directly; explicit `prepare` is for consumers such
 as graph visualizers, not a mandatory `.build()`. Sampling evaluates closed-form
 underdamped, critical or overdamped responses from absolute elapsed time.
-Visual mode uses Motion's visual-duration calibration, including negative-bounce
-compensation. The requested time controls pace; the settling tail may extend
-beyond it. `arrival()` reports a separate first-95% diagnostic milestone.
-`Spring::timed(duration).bounce(...)` instead fits the full settling tail into
-exactly the requested time, using preparation-time frequency calibration.
-`Spring` descriptions support bounded same-mode `Interpolation<()>` for
-visualizers and `Display` for main-parameter readouts. Interpolating descriptions
-does not modify already prepared spring actions; those retain fixed coefficients.
+A physical spring has unit mass, so its stiffness sets only its speed (one
+swing takes about `2π / √stiffness` seconds), and bounce sets its damping
+independently. `Spring::timed(duration).bounce(...)` instead fits the full
+settling tail into exactly the requested time, using preparation-time
+frequency calibration. `spring::presets` holds `SMOOTH`, `SNAPPY` and
+`BOUNCY`, modelled on Apple's springs. `Spring` implements `Display` for
+main-parameter readouts.
 Rest tolerances use **normalized displacement and displacement/second**, not
 pixels. This makes fixed analytical-curve scheduling independent of target
 distance. The endpoint snaps the small residual to exact position 1, velocity 0.

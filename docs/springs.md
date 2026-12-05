@@ -1,12 +1,14 @@
 # Analytical springs
 
-Status: initial implementation, 2026-11-13. This is a finite analytical animation
+Status: initial implementation, 2026-11-13; settings simplified to stiffness or
+duration plus bounce, with presets, 2026-12-06. This is a finite analytical animation
 primitive, not a frame-stepped simulation or live UI spring controller.
 
 ## Ownership
 
-- `motiongfx_interp::spring`: mode-specific settings, checked analytical response,
-  position/velocity sampling and finite arrival/settling times. Supports `no_std`.
+- `motiongfx_interp::spring`: physical and timed settings, presets, checked
+  analytical response, position/velocity sampling and finite settling times.
+  Supports `no_std`.
 - `motiongfx`: native spring actions, existing typed target baking/interpolation,
   sampling, continuation and overlap rejection. No graphics/authoring dependency.
 - `scenery_motiongfx`: `.to(...).spring(...)` changes for properties and standalone signals.
@@ -15,83 +17,101 @@ primitive, not a frame-stepped simulation or live UI spring controller.
 
 ## Configuration
 
+A spring that starts at rest is fully described by two things: how fast it
+moves and how much it bounces. Each kind sets the speed one way and shares
+the same bounce:
+
 ```rust
-let physical = Spring::physical()
-    .stiffness(100.0).damping(10.0).mass(1.0);
-let visual = Spring::visual(ms(500)).bounce(0.25);
-let timed = Spring::timed(ms(500)).bounce(0.4);
+let physical = Spring::physical(170.0).bounce(0.25); // ends when settled
+let timed = Spring::timed(ms(500)).bounce(0.4);      // ends at 500 ms
+let snappy = presets::SNAPPY;                         // Apple's `.snappy`
 ```
 
-Physical, visual and timed settings are different types. Physical has no
-bounce/timing setter; visual/timed have no stiffness/damping/mass setter.
-No `.build()` is required.
-Descriptions are validated when a spring is scheduled/prepared. Consumers such
-as a curve visualizer can explicitly call `.prepare()` to obtain a reusable,
-Copy `SpringCurve` with `.sample(elapsed)`, `.arrival()` and `.duration()`.
+Constructors and setters are `const fn`, so settings and presets can be
+constants. No `.build()` is required. Settings are validated when a spring
+is scheduled or prepared; a consumer such as a curve visualizer can call
+`.prepare()` for a reusable, Copy `SpringCurve` with `.sample(elapsed)` and
+`.duration()`.
 
 | Option | Default | Constraint |
 | --- | --- | --- |
-| stiffness | 100 | finite, > 0 |
-| damping | 10 | finite, > 0 |
-| mass | 1 | finite, > 0 |
-| visual duration | explicit constructor argument | > 0 |
+| stiffness | explicit constructor argument | finite, > 0 |
 | timed duration | explicit constructor argument | > 0, <= 1 hour |
 | bounce | 0.25 | finite, -1 <= bounce <= 1 |
 | rest_delta | 0.001 | finite, > 0 |
 | rest_speed | 0.01 | finite, > 0 |
 
-Visual mode follows [Motion's visual-duration parameter mapping](https://github.com/motiondivision/motion/blob/main/packages/motion-dom/src/animation/generators/spring.ts):
-nonnegative bounce maps to damping ratio `max(1 - bounce, 0.05)`, and negative
-bounce to `1 / max(1 + bounce, 0.05)`. Both endpoints (-1 and 1) are valid;
-1 means maximum supported bounce, with finite damping, not endless oscillation.
-Negative is overdamped, zero critically
-damped, and positive underdamped. The limits keep extreme settings finite.
-Physical parameters are unaffected by those limits. All regimes use closed-form
-responses. Ratios within 1e-6 of critical use the critical limit for numerical
-stability. The response starts at position 0 with velocity 0 and targets 1.
+### Why stiffness and bounce, without damping and mass
+
+Stiffness, damping and mass describe the same two properties three ways:
+mass only scales stiffness, and damping's effect depends on both, so raising
+stiffness alone also made a spring bouncier. Physical springs now have unit
+mass, so stiffness sets only the speed (one swing takes about
+`2π / √stiffness` seconds), and bounce sets the damping ratio independently.
+This is how current systems describe springs: SwiftUI's
+`Spring(duration:bounce:)`, Compose's `spring(dampingRatio, stiffness)`, and
+Motion's `bounce`. Settings from stiffness `k`, damping `c` and mass `m`
+convert as stiffness `k / m` and damping ratio `c / (2 √(k m))`.
+
+Bounce maps to damping ratio as in SwiftUI and Motion: `max(1 - bounce, 0.05)`
+for nonnegative bounce, `1 / max(1 + bounce, 0.05)` for negative. Both
+endpoints (-1 and 1) are valid; 1 means maximum supported bounce, with
+finite damping, not endless oscillation. Negative is overdamped, zero
+critically damped, and positive underdamped. All regimes use closed-form
+responses; ratios within 1e-6 of critical use the critical limit for
+numerical stability. The response starts at position 0 with velocity 0 and
+targets 1.
+
+### Presets
+
+`presets::{SMOOTH, SNAPPY, BOUNCY}` are physical springs modelled on
+SwiftUI's springs of the same names: stiffness `(2π / 0.5)²` (about 158, one
+swing in 0.5 s) with bounce 0, 0.15 and 0.3. SwiftUI's `duration` sets that
+pace rather than the end, so they are physical springs here; with the default
+rest tolerances they settle in about 0.78 s, 0.75 s and 0.87 s. For an exact
+end with the same feel, use a timed spring with the same bounce. Presets
+adjust like any setting: `presets::SNAPPY.bounce(0.2)`.
+
+### Removed: visual springs, arrival, settings interpolation
+
+The first version (2026-11-13) also had `Spring::visual(duration)`, Motion's
+`visualDuration`: SwiftUI's perceptual duration, scaled by 1.2. Its duration
+set the pace, not the end, so on a timeline it behaved like a physical spring
+with a different speed setting, and timed springs cover "this long, this
+bouncy" with an exact end. It was removed with `SpringCurve::arrival` (the
+first 95% crossing, computed by a 64-step search on every `prepare` but read
+only by tests), `settle_duration` (`prepare()?.duration()`), damping and mass,
+and the `Interpolation` impl that blended settings for the curve demo, which
+now shows the presets instead.
+
+### Settling
 
 **Rest tolerances are normalized**, unlike Motion's absolute property-unit
 thresholds. Delta is a fraction of the start-to-target displacement; speed is
 that fraction per second. For a 100-unit transition, delta 0.001 corresponds to
-0.1 property units. This deliberate first-version contract keeps timing
-independent of target distance: existing track ordering schedules clips before
-core target baking. Absolute-unit settling would need distance-aware duration
-resolution and is not implemented.
+0.1 property units. This keeps timing independent of target distance: existing
+track ordering schedules clips before core target baking. Absolute-unit
+settling would need distance-aware duration resolution and is not implemented.
 
-Visual duration controls overall pace, rather than a first crossing or exact end.
-The base natural frequency is `TAU / (visual_duration_seconds * 1.2)`. For negative
-bounce, frequency is increased so that the position at the requested visual time
-matches the critical spring (approximately 96.68%): overdamping changes the shape
-without making the approach arbitrarily slower. This scalar calibration happens
-once during preparation. Bisection solves the compensation robustly.
-Higher positive bounce still produces larger/longer oscillations; visual duration
-does not promise a fixed error bound at that time or equal settling times.
-
-`arrival()` remains a diagnostic for the first 95% crossing. It is distinct from
-visual duration and does not control sequencing. A conservative decreasing
-oscillator-energy bound guarantees BOTH rest tolerances remain satisfied after
-the settling time; this can be later than a transient low-speed/low-error sample.
-At the finite end, the small residual snaps to the exact target and zero velocity.
-The visual trajectory matches Motion's zero-initial-velocity calibration;
-settling uses this library's normalized conservative criteria, not Motion's
-property-unit rest thresholds, so final durations can differ.
+A physical spring settles when a decreasing oscillator-energy bound
+guarantees BOTH rest tolerances stay satisfied; this can be later than a
+transient low-speed or low-error sample. At the finite end, the small
+residual snaps to the exact target and zero velocity.
 
 ### Exact-duration springs
 
 `Spring::timed(duration).bounce(...)` fits the entire response into the requested
-duration, including its settling tail. It uses the same bounce mapping and rest
-options as visual springs. Preparation solves for natural frequency using
-decreasing analytical bounds on displacement error and speed; both tolerances
-are satisfied by the end. Near-critical bounds stay continuous, avoiding unstable
-amplitude divisions. No integration or per-sample root finding is involved.
+duration, including its settling tail. Preparation solves for natural frequency
+using decreasing analytical bounds on displacement error and speed; both
+tolerances are satisfied by the end. Near-critical bounds stay continuous,
+avoiding unstable amplitude divisions. No integration or per-sample root
+finding is involved.
 
 The clip lasts exactly the requested duration and snaps the small residual to
 the exact target there. Increasing bounce or tightening tolerances speeds up
 the response to fit that time; high bounce and short durations can move rapidly.
 Loose displacement tolerances still require at least 95% completion before the
-end. This is a conservative calibrated spring, not an earliest-instantaneous-rest
-solver or a reproduction of Motion's separate duration solver. `arrival()` remains
-the first-95% diagnostic, not the total duration.
+end.
 
 Timing must fit between nanosecond resolution and one hour. Non-finite, invalid,
 non-settling, or numerically extreme configurations return `SpringError` instead
@@ -103,7 +123,7 @@ Prepared coefficients are private and validated.
 ```rust
 scene.compile([
     ball.position_x().to(200.0).spring(physical),
-    ball.position_x().to(-200.0).spring(visual),
+    ball.position_x().to(-200.0).spring(presets::SNAPPY),
     progress.to(1.0).spring(physical),
     ball.position_x().to(200.0).spring(timed),
 ]);
@@ -115,10 +135,10 @@ core primitive available through `builder.spring(id, path, target_fn, settings)`
 or `builder.act_builder(...).with_spring(settings)`. Core builders expose
 `.play()` and checked `.try_play()` without an explicit duration argument.
 
-Physical/visual springs reserve their calculated settling duration; timed
+Physical springs reserve their calculated settling duration; timed
 springs reserve exactly their requested duration. Ordinary sequential actions
 start after that clip ends; parallel, staggered and other composition use the existing
-core ordering combinators without changes. There is no arrival-based continuation.
+core ordering combinators without changes.
 
 Existing conflict rules apply to all actions, including springs. In core, a
 later-authored overlapping write on the same or an aliasing property drops the
@@ -158,22 +178,10 @@ queueing and sampling calls are otherwise unchanged.
 
 ## Demo and future scope
 
-Run `cargo run -p vello_winit_example --example spring_curves`.
-It compares physical, visual and timed responses, using actual `.to(...).spring(...)`
-actions for three moving balls and synchronized response markers. Edit/add
-presets in `experiments()` using the ordinary Spring builders; every setting is
-available, with no separate demo-specific parameter API. Settings smoothly
-interpolate between settled runs through signals. Balls alternate direction
-automatically. Plots share a continuously fitted time axis and display current
-stiffness/damping/mass or duration/bounce alongside settling-time readouts.
-The graph uses the same public sampler as core spring actions.
-
-`Spring` descriptions implement bounded `Interpolation<()>`: same-mode settings
-interpolate all parameters, including duration and rest tolerances; different
-modes switch at the end. `Display` formats the main parameters for diagnostics.
-This supports `signal(settings).to(next_settings)` in visualizers, not changing
-the coefficients of an already prepared spring action. Invalid inputs still
-require preparation validation.
+Run `cargo run -p vello_winit_example --example spring_curves` in Scenery.
+It plots and plays the three presets side by side with actual
+`.to(...).spring(...)` actions, labelled with their settings and settling
+times. The graph uses the same public sampler as core spring actions.
 
 Curves are sampled into ordinary Path geometry only when parameters change;
 Vello retains its normal path cache. Native per-sample spring calculations still

@@ -31,7 +31,7 @@ fn sample(
 #[test]
 fn core_springs_match_the_public_sampler_and_reconstruct_chained_actions()
  {
-    let settings = Spring::physical().damping(6.0);
+    let settings = Spring::physical(100.0).bounce(0.7);
     let curve = settings.prepare().unwrap();
     let mut registry = Registry::new();
     let mut world = World::default();
@@ -62,7 +62,7 @@ fn core_springs_match_the_public_sampler_and_reconstruct_chained_actions()
 
 #[test]
 fn a_prepared_curve_plays_as_its_settings_do() {
-    let settings = Spring::physical().damping(6.0);
+    let settings = Spring::physical(100.0).bounce(0.7);
     let curve = settings.prepare().unwrap();
     let mut registry = Registry::new();
     let mut world = World::default();
@@ -94,7 +94,7 @@ fn overlapping_springs_follow_existing_later_action_wins_policy() {
                         0,
                         path!(State.x),
                         |_| 100.0,
-                        Spring::physical(),
+                        Spring::physical(100.0).bounce(0.5),
                     )
                     .play(),
                 builder
@@ -111,7 +111,7 @@ fn overlapping_springs_follow_existing_later_action_wins_policy() {
                         0,
                         path!(State.x),
                         |_| 100.0,
-                        Spring::physical(),
+                        Spring::physical(100.0).bounce(0.5),
                     )
                     .play(),
             )

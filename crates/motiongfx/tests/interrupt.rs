@@ -120,7 +120,7 @@ fn an_instant_interrupter_cuts_and_jumps() {
 
 #[test]
 fn a_cut_spring_hands_over_the_value_it_reached() {
-    let settings = Spring::physical();
+    let settings = Spring::physical(100.0).bounce(0.5);
     let curve = settings.prepare().unwrap();
     let cut = curve.duration() / 3;
 

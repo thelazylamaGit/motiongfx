@@ -1,41 +1,49 @@
-//! Analytical, initially resting spring responses from zero to one.
+//! Analytical spring responses that start at rest and settle on a target.
 //!
-//! Settings are construction descriptions; `prepare` validates once and creates
-//! a copyable sampler. All times are seconds internally. Rest tolerances use
-//! normalized displacement and normalized displacement/second, so scheduling
-//! does not depend on an action's target distance. This is not a live simulator.
-use crate::interpolation::Interpolation;
+//! A spring is described by two independent settings: how fast it moves and
+//! how much it bounces. [`Spring::physical`] sets the speed with a stiffness
+//! and ends when the spring settles; [`Spring::timed`] sets the total time
+//! and solves for the speed. `prepare` validates the settings once and
+//! returns a copyable [`SpringCurve`] that samples any time, backward
+//! included. All times are seconds internally. Rest tolerances use
+//! normalized displacement and normalized displacement per second, so when
+//! a spring settles doesn't depend on how far it travels. This is not a live
+//! simulator.
 use core::{fmt, time::Duration};
 
 const MAX_SECONDS: f64 = 3600.0;
-const ARRIVAL: f64 = 0.95;
 
-/// Mutually exclusive ways to configure the same analytical response.
+/// The largest displacement a timed spring may still be off by when it
+/// ends, whatever its `rest_delta`: a timed spring always lands within 5%
+/// of its target before snapping onto it.
+const TIMED_MAX_REST_DELTA: f64 = 0.05;
+
+/// The default bounce of both kinds of spring: a slight overshoot.
+const DEFAULT_BOUNCE: f64 = 0.25;
+
+/// How a spring is configured: by stiffness, or by total time.
+///
+/// Usually built with [`Spring::physical`] or [`Spring::timed`] and
+/// converted where a `Spring` is expected.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spring {
+    /// Speed from stiffness; the spring ends when it settles.
     Physical(PhysicalSpring),
-    Visual(VisualSpring),
+    /// Speed solved so the spring settles in exactly its duration.
     Timed(TimedSpring),
 }
 
-/// Physics controls. Numerical values are checked during preparation.
+/// A spring whose speed comes from its stiffness, with unit mass. It ends
+/// when it settles, which [`SpringCurve::duration`] reports once prepared.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhysicalSpring {
     stiffness: f64,
-    damping: f64,
-    mass: f64,
-    rest: Rest,
-}
-
-/// Visual timing and damping controls, without physical parameter setters.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VisualSpring {
-    duration: Duration,
     bounce: f64,
     rest: Rest,
 }
 
-/// Exact total duration and bounce, without physical parameter setters.
+/// A spring that settles in exactly its duration, at whatever speed that
+/// takes for its bounce.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TimedSpring {
     duration: Duration,
@@ -43,107 +51,77 @@ pub struct TimedSpring {
     rest: Rest,
 }
 
+/// When a spring counts as settled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Rest {
     delta: f64,
     speed: f64,
 }
-impl Default for Rest {
-    fn default() -> Self {
-        Self {
-            delta: 0.001,
-            speed: 0.01,
-        }
-    }
+
+impl Rest {
+    const DEFAULT: Self = Self {
+        delta: 0.001,
+        speed: 0.01,
+    };
 }
-impl Default for PhysicalSpring {
-    fn default() -> Self {
-        Self {
-            stiffness: 100.0,
-            damping: 10.0,
-            mass: 1.0,
-            rest: Rest::default(),
-        }
-    }
-}
+
 impl Spring {
-    pub fn physical() -> PhysicalSpring {
-        PhysicalSpring::default()
-    }
-    /// Sets the overall pace using Motion's visual-duration calibration.
-    /// Bounce defaults to 0.25. The settling tail can outlast this duration;
-    /// this is neither a fixed end time nor a first-target-crossing time.
-    pub fn visual(duration: Duration) -> VisualSpring {
-        VisualSpring {
-            duration,
-            bounce: 0.25,
-            rest: Rest::default(),
+    /// A spring moving at the pace `stiffness` gives it, with unit mass:
+    /// one swing takes about `2π / √stiffness` seconds, so stiffness 158
+    /// swings in 0.5 s, Apple's default pace (see [`presets`]). Bounce
+    /// defaults to 0.25.
+    ///
+    /// Stiffness, damping and mass together describe only two things, the
+    /// speed and the damping ratio, so damping is set as
+    /// [`bounce`](PhysicalSpring::bounce) instead, independent of the
+    /// speed. To convert from stiffness `k`, damping `c` and mass `m`, use
+    /// stiffness `k / m` and bounce `1 - c / (2 √(k m))` (for damping
+    /// ratios above 1, bounce `1 / ratio - 1`).
+    #[must_use]
+    pub const fn physical(stiffness: f64) -> PhysicalSpring {
+        PhysicalSpring {
+            stiffness,
+            bounce: DEFAULT_BOUNCE,
+            rest: Rest::DEFAULT,
         }
     }
-    /// Fits the motion and settling tail into exactly `duration`.
-    /// Higher bounce requires faster motion to settle within the same time.
-    /// Bounce defaults to 0.25; rest tolerances control the final residual.
-    pub fn timed(duration: Duration) -> TimedSpring {
+
+    /// A spring that settles in exactly `duration`, including its settling
+    /// tail. More bounce takes a faster spring to settle in the same time.
+    /// Bounce defaults to 0.25.
+    #[must_use]
+    pub const fn timed(duration: Duration) -> TimedSpring {
         TimedSpring {
             duration,
-            bounce: 0.25,
-            rest: Rest::default(),
+            bounce: DEFAULT_BOUNCE,
+            rest: Rest::DEFAULT,
         }
     }
-    /// Total scheduled time until the spring rests: the time a spring change
-    /// reserves on the timeline. Timed springs return their exact duration.
-    /// Fails for the same invalid settings as [`Spring::prepare`].
-    pub fn settle_duration(self) -> Result<Duration, SpringError> {
-        self.prepare().map(SpringCurve::duration)
-    }
+
+    /// Validates the settings and works out the response and when it
+    /// settles.
+    ///
+    /// # Errors
+    ///
+    /// [`SpringError::InvalidParameter`] for a stiffness, duration or rest
+    /// tolerance that isn't finite and positive, or a bounce outside
+    /// `-1..=1`; [`SpringError::UnrepresentableTiming`] if the spring would
+    /// take longer than an hour to settle or less than a nanosecond.
     pub fn prepare(self) -> Result<SpringCurve, SpringError> {
-        let (frequency, ratio, rest) = match self {
-            Self::Physical(s) => {
-                positive(s.stiffness, "stiffness")?;
-                positive(s.damping, "damping")?;
-                positive(s.mass, "mass")?;
-                let frequency = sqrt(s.stiffness / s.mass);
-                (
-                    frequency,
-                    s.damping / (2.0 * s.mass * frequency),
-                    s.rest,
-                )
-            }
-            Self::Visual(s) => {
-                let seconds = s.duration.as_secs_f64();
-                positive(seconds, "visual duration")?;
-                // Match Motion's visual-duration parameter mapping. Limit both
-                // extremes so high bounce still decays and negative bounce
-                // still moves. Physical settings are unaffected by this limit.
-                let ratio = bounce_ratio(s.bounce)?;
-                let phase = core::f64::consts::TAU / 1.2;
-                let frequency = if ratio > 1.0 {
-                    // Calibrate an overdamped response to the critical spring's
-                    // position at the requested visual time. Solve in unit
-                    // frequency/time, then scale to seconds. Bisection avoids
-                    // Newton convergence issues near critical damping.
-                    let target = Response::new(1.0, 1.0)?
-                        .sample(phase)
-                        .position;
-                    let unit = Response::new(1.0, ratio)?;
-                    first_time(
-                        |t| unit.sample(t).position >= target,
-                        phase,
-                    )? / seconds
-                } else {
-                    phase / seconds
-                };
-                (frequency, ratio, s.rest)
-            }
+        let s = match self {
+            Self::Physical(s) => s,
             Self::Timed(s) => return timed_curve(s),
         };
+        positive(s.stiffness, "stiffness")?;
+        let frequency = sqrt(s.stiffness);
+        let ratio = bounce_ratio(s.bounce)?;
+        let rest = s.rest;
         positive(rest.delta, "rest delta")?;
         positive(rest.speed, "rest speed")?;
         let response = Response::new(frequency, ratio)?;
-        let arrival = arrival(response)?;
-        // Energy decreases monotonically. This bound guarantees BOTH rest
-        // tolerances remain satisfied, rather than stopping at a transient
-        // target crossing or an overshoot's turning point.
+        // Energy decreases monotonically, so this bound guarantees BOTH
+        // rest tolerances stay satisfied, rather than stopping at a
+        // transient target crossing or an overshoot's turning point.
         let limit = (rest.delta * rest.delta)
             .min((rest.speed / frequency) * (rest.speed / frequency));
         positive(limit, "rest tolerances at this frequency")?;
@@ -156,43 +134,75 @@ impl Spring {
                         * (sample.velocity / frequency)
                     <= limit
             },
-            arrival.max(1.0 / frequency),
-        )?
-        .max(arrival);
+            1.0 / frequency,
+        )?;
         let duration = Duration::try_from_secs_f64(settled)
             .map_err(|_| SpringError::UnrepresentableTiming)?;
-        let arrival = Duration::try_from_secs_f64(arrival)
-            .map_err(|_| SpringError::UnrepresentableTiming)?;
-        if duration.is_zero() || arrival.is_zero() {
+        if duration.is_zero() {
             return Err(SpringError::UnrepresentableTiming);
         }
-        Ok(SpringCurve {
-            response,
-            duration,
-            arrival,
-        })
+        Ok(SpringCurve { response, duration })
     }
+}
+
+/// Springs modelled on Apple's (SwiftUI's `.smooth`, `.snappy` and
+/// `.bouncy`): stiffness 158, one swing in 0.5 s, with more bounce in each.
+/// Adjust one like any spring: `presets::SNAPPY.bounce(0.2)`.
+///
+/// They end when they settle; with the default rest tolerances that is
+/// about 0.78 s, 0.75 s and 0.87 s. For an exact end, use a timed spring
+/// with the same bounce, such as `Spring::timed(ms(750)).bounce(0.15)`.
+pub mod presets {
+    use super::{PhysicalSpring, Spring};
+
+    /// Stiffness for one swing in 0.5 s: `(2π / 0.5)²`.
+    const STIFFNESS: f64 =
+        16.0 * core::f64::consts::PI * core::f64::consts::PI;
+
+    /// Moves to the target without overshooting (bounce 0).
+    pub const SMOOTH: PhysicalSpring =
+        Spring::physical(STIFFNESS).bounce(0.0);
+    /// Quick, with a slight overshoot (bounce 0.15).
+    pub const SNAPPY: PhysicalSpring =
+        Spring::physical(STIFFNESS).bounce(0.15);
+    /// Overshoots visibly, for playful entrances (bounce 0.3).
+    pub const BOUNCY: PhysicalSpring =
+        Spring::physical(STIFFNESS).bounce(0.3);
 }
 
 macro_rules! settings {
     ($ty:ty) => {
         impl $ty {
-            /// Normalized displacement tolerance, default 0.001 (0.1%).
-            pub fn rest_delta(mut self, value: f64) -> Self {
+            /// How much the spring overshoots: 0 settles without
+            /// overshooting (critically damped), up to 1 for the most
+            /// bounce; negative values are overdamped, approaching more
+            /// slowly. Accepts `-1..=1`; the damping ratio, `1 - bounce`
+            /// (or `1 / (1 + bounce)` below 0), is kept within
+            /// `0.05..=20`.
+            #[must_use]
+            pub const fn bounce(mut self, value: f64) -> Self {
+                self.bounce = value;
+                self
+            }
+            /// How far from the target, as a fraction of the distance
+            /// travelled, still counts as settled. Default 0.001 (0.1%).
+            #[must_use]
+            pub const fn rest_delta(mut self, value: f64) -> Self {
                 self.rest.delta = value;
                 self
             }
-            /// Normalized displacement/second tolerance, default 0.01.
-            pub fn rest_speed(mut self, value: f64) -> Self {
+            /// How fast, in distances travelled per second, still counts
+            /// as settled. Default 0.01.
+            #[must_use]
+            pub const fn rest_speed(mut self, value: f64) -> Self {
                 self.rest.speed = value;
                 self
             }
-            /// See [`Spring::settle_duration`].
-            pub fn settle_duration(
-                self,
-            ) -> Result<Duration, SpringError> {
-                Spring::from(self).settle_duration()
-            }
+            /// See [`Spring::prepare`].
+            ///
+            /// # Errors
+            ///
+            /// As [`Spring::prepare`].
             pub fn prepare(self) -> Result<SpringCurve, SpringError> {
                 Spring::from(self).prepare()
             }
@@ -200,56 +210,26 @@ macro_rules! settings {
     };
 }
 settings!(PhysicalSpring);
-settings!(VisualSpring);
 settings!(TimedSpring);
+
 impl PhysicalSpring {
-    pub fn stiffness(mut self, value: f64) -> Self {
-        self.stiffness = value;
-        self
-    }
-    pub fn damping(mut self, value: f64) -> Self {
-        self.damping = value;
-        self
-    }
-    pub fn mass(mut self, value: f64) -> Self {
-        self.mass = value;
-        self
-    }
-}
-impl VisualSpring {
-    /// The configured pace. The settling tail usually outlasts it; use
-    /// [`VisualSpring::settle_duration`] for the reserved timeline time.
-    pub fn visual_duration(self) -> Duration {
-        self.duration
-    }
-    /// Negative values are overdamped, 0 critically damped; positive values
-    /// are underdamped. Accepts -1 <= bounce <= 1, limiting the derived damping
-    /// ratio to 0.05..=20 at the extremes, as in Motion's visual mapping.
-    pub fn bounce(mut self, value: f64) -> Self {
-        self.bounce = value;
-        self
+    /// The configured stiffness.
+    #[must_use]
+    pub const fn stiffness(self) -> f64 {
+        self.stiffness
     }
 }
 impl TimedSpring {
-    /// Exact total time the spring reserves, including its settling tail.
+    /// Exact total time the spring takes, including its settling tail.
     /// Infallible, so it can time sibling tweens: `.over(spring.duration())`.
-    pub fn duration(self) -> Duration {
+    #[must_use]
+    pub const fn duration(self) -> Duration {
         self.duration
-    }
-    /// Uses the same -1 <= bounce <= 1 damping mapping as visual springs.
-    pub fn bounce(mut self, value: f64) -> Self {
-        self.bounce = value;
-        self
     }
 }
 impl From<PhysicalSpring> for Spring {
     fn from(s: PhysicalSpring) -> Self {
         Self::Physical(s)
-    }
-}
-impl From<VisualSpring> for Spring {
-    fn from(s: VisualSpring) -> Self {
-        Self::Visual(s)
     }
 }
 impl From<TimedSpring> for Spring {
@@ -258,73 +238,14 @@ impl From<TimedSpring> for Spring {
     }
 }
 
-/// Interpolates settings descriptions for visualizers, not an active spring.
-/// Progress is bounded to preserve valid parameter ranges between valid inputs.
-/// Different configuration modes switch at the end rather than mixing units.
-impl Interpolation<()> for Spring {
-    fn interp(a: &Self, b: &Self, t: f32) -> Self {
-        if t.is_nan() || t <= 0.0 {
-            return *a;
-        }
-        if t >= 1.0 {
-            return *b;
-        }
-        let t = f64::from(t);
-        let mix = |a: f64, b: f64| a + (b - a) * t;
-        let rest = |a: Rest, b: Rest| Rest {
-            delta: mix(a.delta, b.delta),
-            speed: mix(a.speed, b.speed),
-        };
-        let duration = |a: Duration, b: Duration| {
-            // Interpolate the difference, retaining precision near large times.
-            if a <= b {
-                a + (b - a).mul_f64(t)
-            } else {
-                a - (a - b).mul_f64(t)
-            }
-        };
-        match (*a, *b) {
-            (Self::Physical(a), Self::Physical(b)) => {
-                Self::Physical(PhysicalSpring {
-                    stiffness: mix(a.stiffness, b.stiffness),
-                    damping: mix(a.damping, b.damping),
-                    mass: mix(a.mass, b.mass),
-                    rest: rest(a.rest, b.rest),
-                })
-            }
-            (Self::Visual(a), Self::Visual(b)) => {
-                Self::Visual(VisualSpring {
-                    duration: duration(a.duration, b.duration),
-                    bounce: mix(a.bounce, b.bounce),
-                    rest: rest(a.rest, b.rest),
-                })
-            }
-            (Self::Timed(a), Self::Timed(b)) => {
-                Self::Timed(TimedSpring {
-                    duration: duration(a.duration, b.duration),
-                    bounce: mix(a.bounce, b.bounce),
-                    rest: rest(a.rest, b.rest),
-                })
-            }
-            _ => *a,
-        }
-    }
-}
-
-/// Main authoring parameters, suitable for diagnostic labels and logs.
+/// The main settings, for labels and logs.
 impl fmt::Display for Spring {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Physical(s) => write!(
                 f,
-                "STIFFNESS {:.1} / DAMPING {:.1} / MASS {:.2}",
-                s.stiffness, s.damping, s.mass
-            ),
-            Self::Visual(s) => write!(
-                f,
-                "VISUAL DURATION {:.2}S / BOUNCE {:.2}",
-                s.duration.as_secs_f64(),
-                s.bounce
+                "STIFFNESS {:.1} / BOUNCE {:.2}",
+                s.stiffness, s.bounce
             ),
             Self::Timed(s) => write!(
                 f,
@@ -336,8 +257,10 @@ impl fmt::Display for Spring {
     }
 }
 
+/// Why spring settings couldn't be prepared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpringError {
+    /// The named setting is out of range.
     InvalidParameter(&'static str),
     /// Timing must be representable at nanosecond resolution and <= one hour.
     UnrepresentableTiming,
@@ -358,30 +281,31 @@ impl fmt::Display for SpringError {
 }
 impl core::error::Error for SpringError {}
 
-/// Validated, allocation-free response, reusable by core actions and visualizers.
+/// A validated spring response from 0 to 1: copyable, allocation-free, and
+/// sampled at any time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringCurve {
     response: Response,
     duration: Duration,
-    arrival: Duration,
 }
+/// A spring's normalized position and velocity at one time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringSample {
+    /// From 0 at the start to 1 at the target; above 1 while overshooting.
     pub position: f64,
     /// Normalized displacement per second.
     pub velocity: f64,
 }
 impl SpringCurve {
+    /// When the spring settles: the time it takes on a timeline.
+    #[must_use]
     pub fn duration(self) -> Duration {
         self.duration
     }
-    /// First reaches 95% of the target. This diagnostic milestone is distinct
-    /// from the visual-duration setting and is not used for scheduling.
-    pub fn arrival(self) -> Duration {
-        self.arrival
-    }
-    /// Arbitrary absolute elapsed time, including backward samples. At the finite
-    /// end, the tiny residual is snapped to the exact target with zero velocity.
+    /// The response `time` after the start, at any time, backward included.
+    /// At the end the tiny residual is snapped onto the target, with zero
+    /// velocity.
+    #[must_use]
     pub fn sample(self, time: Duration) -> SpringSample {
         if time >= self.duration {
             return SpringSample {
@@ -492,7 +416,7 @@ fn timed_curve(s: TimedSpring) -> Result<SpringCurve, SpringError> {
         Regime::Critical => 2.0,
         Regime::Over { slow, .. } => 2.0 / slow,
     };
-    let delta = s.rest.delta.min(1.0 - ARRIVAL);
+    let delta = s.rest.delta.min(TIMED_MAX_REST_DELTA);
     let phase = first_match(
         |phase| {
             let (error, speed) = rest_envelope(unit, phase);
@@ -504,15 +428,9 @@ fn timed_curve(s: TimedSpring) -> Result<SpringCurve, SpringError> {
         f64::MAX,
     )?;
     let response = Response::new(phase / seconds, ratio)?;
-    let arrival = Duration::try_from_secs_f64(arrival(response)?)
-        .map_err(|_| SpringError::UnrepresentableTiming)?;
-    if arrival.is_zero() {
-        return Err(SpringError::UnrepresentableTiming);
-    }
     Ok(SpringCurve {
         response,
         duration: s.duration,
-        arrival,
     })
 }
 
@@ -546,15 +464,6 @@ fn positive(
     } else {
         Err(SpringError::InvalidParameter(name))
     }
-}
-fn arrival(response: Response) -> Result<f64, SpringError> {
-    let upper = match response.regime {
-        Regime::Under { angular, .. } => {
-            core::f64::consts::PI / angular
-        }
-        _ => 1.0 / response.frequency,
-    };
-    first_time(|t| response.sample(t).position >= ARRIVAL, upper)
 }
 fn first_time(
     test: impl Fn(f64) -> bool,

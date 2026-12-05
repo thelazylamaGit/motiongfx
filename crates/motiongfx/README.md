@@ -95,7 +95,7 @@ use motiongfx::prelude::*;
 let mut registry = Registry::new();
 let mut builder = registry.create_builder::<World>();
 let movement = builder.spring(0_usize, path!(f64), |_| 100.0,
-    Spring::visual(ms(500)).bounce(0.4))
+    Spring::physical(170.0).bounce(0.4))
     .try_play()?;
 let mut timeline = builder.compile(movement.compile());
 timeline.bake_actions(&registry, &world);
@@ -107,7 +107,7 @@ timeline.sample_queued_actions(&mut world);
 
 Spring builders have `.play()` / checked `.try_play()`, with no duration argument
 or easing setter. `Spring::timed(duration).bounce(...)` fits the full transition
-into exactly that duration; physical and visual modes derive their settling time.
+into exactly that duration; `Spring::physical(stiffness)` derives its settling time.
 Springs reserve their full settling duration in ordinary
 track ordering. Existing overlap/conflict rules apply equally to springs and
 other actions, including `TrackFragment::interrupting`, which cuts a running

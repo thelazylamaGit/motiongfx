@@ -1,5 +1,5 @@
 use core::time::Duration;
-use motiongfx_interp::spring::{Spring, SpringCurve};
+use motiongfx_interp::spring::{Spring, SpringCurve, presets};
 fn time(seconds: f64) -> Duration {
     Duration::from_secs_f64(seconds)
 }
@@ -7,12 +7,17 @@ fn time(seconds: f64) -> Duration {
 #[test]
 fn all_damping_regimes_satisfy_the_oscillator_equation_and_velocity()
 {
-    for damping in [6.0, 20.0, 32.0, 19.99999, 20.00001] {
-        let curve = Spring::physical()
-            .stiffness(100.0)
-            .damping(damping)
-            .prepare()
-            .unwrap();
+    // Under, critically and over damped, and either side of critical.
+    for bounce in [0.7, 0.0, -0.375, 5e-7, -5e-7] {
+        let ratio = if bounce < 0.0 {
+            1.0 / (1.0 + bounce)
+        } else {
+            1.0 - bounce
+        };
+        // Unit mass: damping coefficient 2 * ratio * sqrt(stiffness).
+        let damping = 20.0 * ratio;
+        let curve =
+            Spring::physical(100.0).bounce(bounce).prepare().unwrap();
         for t in [0.02, 0.1, 0.3] {
             let h = 0.0001;
             let a = curve.sample(time(t - h));
@@ -35,36 +40,29 @@ fn all_damping_regimes_satisfy_the_oscillator_equation_and_velocity()
 }
 
 #[test]
-fn visual_duration_scales_the_response_including_overdamping() {
+fn stiffness_scales_the_response_in_time() {
     for bounce in [-1.0, -0.5, 0.0, 0.25, 0.8] {
-        for duration in [time(0.05), time(0.5), time(2.0)] {
-            let curve = Spring::visual(duration)
+        let reference =
+            Spring::physical(100.0).bounce(bounce).prepare().unwrap();
+        for scale in [0.1, 1.0, 4.0] {
+            // Stiffness k * s^2 runs the same motion s times faster.
+            let curve = Spring::physical(100.0 * scale * scale)
                 .bounce(bounce)
                 .prepare()
                 .unwrap();
-            let reference = Spring::visual(time(0.5))
-                .bounce(bounce)
-                .prepare()
-                .unwrap();
-            let scale = duration.as_secs_f64() / 0.5;
-            for fraction in [0.2, 0.5, 1.0] {
-                let actual = curve.sample(duration.mul_f64(fraction));
-                let expected = reference.sample(time(0.5 * fraction));
+            for seconds in [0.02, 0.1, 0.3] {
+                let actual = curve.sample(time(seconds / scale));
+                let expected = reference.sample(time(seconds));
                 assert!(
                     (actual.position - expected.position).abs()
                         < 1e-9
                 );
                 assert!(
-                    (actual.velocity * scale - expected.velocity)
+                    (actual.velocity - expected.velocity * scale)
                         .abs()
-                        < 1e-8
+                        < 1e-7
                 );
             }
-            assert!(
-                (curve.sample(curve.arrival()).position - 0.95).abs()
-                    < 1e-6
-            );
-            assert!(curve.duration() > curve.arrival());
             let peak = (0..=1000)
                 .map(|i| {
                     curve
@@ -84,8 +82,8 @@ fn visual_duration_scales_the_response_including_overdamping() {
 #[test]
 fn settlement_is_finite_exact_repeatable_and_sensitive_to_tolerances()
 {
-    let loose = Spring::physical().prepare().unwrap();
-    let tight = Spring::physical()
+    let loose = Spring::physical(100.0).prepare().unwrap();
+    let tight = Spring::physical(100.0)
         .rest_delta(0.00001)
         .rest_speed(0.0001)
         .prepare()
@@ -96,7 +94,8 @@ fn settlement_is_finite_exact_repeatable_and_sensitive_to_tolerances()
         assert_eq!(start.position, 0.0);
         assert_eq!(start.velocity, 0.0);
         let a = curve.sample(time(0.2));
-        curve.sample(time(0.7));
+        // Sampling keeps no state: a sample elsewhere changes nothing.
+        let _elsewhere = curve.sample(time(0.7));
         assert_eq!(a, curve.sample(time(0.2)));
         let before =
             curve.sample(curve.duration() - Duration::from_nanos(2));
@@ -111,29 +110,28 @@ fn settlement_is_finite_exact_repeatable_and_sensitive_to_tolerances()
 fn invalid_and_non_settling_settings_are_errors_not_non_finite_curves()
  {
     for value in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(Spring::physical(value).prepare().is_err());
         assert!(
-            Spring::physical().stiffness(value).prepare().is_err()
+            Spring::physical(100.0)
+                .rest_delta(value)
+                .prepare()
+                .is_err()
         );
-        assert!(Spring::physical().mass(value).prepare().is_err());
-        assert!(Spring::physical().damping(value).prepare().is_err());
         assert!(
-            Spring::physical().rest_delta(value).prepare().is_err()
-        );
-        assert!(
-            Spring::physical().rest_speed(value).prepare().is_err()
-        );
-    }
-    for value in [-1.1, 1.0001, 2.0, f64::NAN] {
-        assert!(
-            Spring::visual(time(0.5))
-                .bounce(value)
+            Spring::physical(100.0)
+                .rest_speed(value)
                 .prepare()
                 .is_err()
         );
     }
-    assert!(Spring::visual(Duration::ZERO).prepare().is_err());
-    assert!(Spring::physical().damping(1e-100).prepare().is_err());
-    assert!(Spring::physical().stiffness(1e300).prepare().is_err());
+    for value in [-1.1, 1.0001, 2.0, f64::NAN] {
+        assert!(
+            Spring::physical(100.0).bounce(value).prepare().is_err()
+        );
+    }
+    // Settling in under a nanosecond, or in over an hour.
+    assert!(Spring::physical(1e300).prepare().is_err());
+    assert!(Spring::physical(1e-12).prepare().is_err());
 }
 
 // Keep this type annotation: prepared samplers are Copy and renderer-independent.
@@ -143,16 +141,14 @@ const _: fn(SpringCurve) -> SpringCurve = |curve| {
 };
 
 #[test]
-fn visual_response_matches_motion_reference_values() {
+fn response_matches_motion_reference_values() {
     // Zero-velocity samples from Motion's visualDuration=0.5 calibration,
-    // including its overdamped frequency compensation and high-bounce limit.
+    // which for bounce >= 0 is a unit-mass spring of stiffness
+    // (2π / (0.5 * 1.2))², including its high-bounce limit.
     // https://github.com/motiondivision/motion/blob/main/packages/motion-dom/src/animation/generators/spring.ts
     // Compare the analytical trajectory, not Motion's different rest cutoff.
+    let stiffness = (core::f64::consts::TAU / 0.6).powi(2);
     for (bounce, seconds, position, velocity) in [
-        (-1.0, 0.1, 0.4937017573412813, 3.449183861611964),
-        (-1.0, 0.5, 0.9668147828315378, 0.22607606714270906),
-        (-0.6, 0.1, 0.47559959281649056, 3.6185598982995058),
-        (-0.6, 0.5, 0.9668147828315379, 0.22899052829383243),
         (0.0, 0.1, 0.2815978300779749, 3.848266303730527),
         (0.0, 0.5, 0.9668147828315378, 0.29178747816808576),
         (0.25, 0.5, 1.025755677380834, -0.09862505641110998),
@@ -160,7 +156,7 @@ fn visual_response_matches_motion_reference_values() {
         (0.7, 0.75, 0.9385774941442888, 0.9731169681677445),
         (0.98, 0.5, 0.6530354875339733, -7.01511020012497),
     ] {
-        let curve = Spring::visual(time(0.5))
+        let curve = Spring::physical(stiffness)
             .bounce(bounce)
             .prepare()
             .unwrap();
@@ -177,28 +173,6 @@ fn visual_response_matches_motion_reference_values() {
 }
 
 #[test]
-fn negative_bounce_keeps_visual_position_aligned_with_critical_damping()
- {
-    for seconds in [0.05, 0.5, 2.0] {
-        let duration = time(seconds);
-        let critical =
-            Spring::visual(duration).bounce(0.0).prepare().unwrap();
-        for bounce in [-1.0, -0.6, -0.01, -1e-8] {
-            let curve = Spring::visual(duration)
-                .bounce(bounce)
-                .prepare()
-                .unwrap();
-            assert!(
-                (curve.sample(duration).position
-                    - critical.sample(duration).position)
-                    .abs()
-                    < 1e-9
-            );
-        }
-    }
-}
-
-#[test]
 fn timed_springs_fit_rest_tolerances_and_end_at_exact_duration() {
     for seconds in [0.05, 0.5, 2.0] {
         for bounce in [-1.0, -0.6, -1e-8, 0.0, 1e-8, 0.4, 0.9, 0.99] {
@@ -208,7 +182,6 @@ fn timed_springs_fit_rest_tolerances_and_end_at_exact_duration() {
                 .prepare()
                 .unwrap();
             assert_eq!(curve.duration(), duration);
-            assert!(curve.arrival() < duration);
             assert_eq!(curve.sample(Duration::ZERO).position, 0.0);
             assert_eq!(curve.sample(Duration::ZERO).velocity, 0.0);
             // Inspect the unsnapped response just before the end.
@@ -220,7 +193,7 @@ fn timed_springs_fit_rest_tolerances_and_end_at_exact_duration() {
             assert_eq!(curve.sample(duration).velocity, 0.0);
             assert_eq!(curve.sample(Duration::MAX).position, 1.0);
             let middle = curve.sample(duration / 2);
-            curve.sample(duration);
+            let _end = curve.sample(duration);
             assert_eq!(curve.sample(duration / 2), middle);
             let peak = (0..=2000)
                 .map(|i| {
@@ -286,102 +259,11 @@ fn timed_rest_overrides_change_the_response_without_changing_duration()
 }
 
 #[test]
-fn settings_interpolation_covers_all_parameters_and_preserves_modes()
-{
-    use motiongfx_interp::interpolation::Interpolation;
-    let cases: [(Spring, Spring, Spring); 3] = [
-        (
-            Spring::physical()
-                .stiffness(100.0)
-                .damping(10.0)
-                .mass(1.0)
-                .rest_delta(0.001)
-                .rest_speed(0.01)
-                .into(),
-            Spring::physical()
-                .stiffness(300.0)
-                .damping(20.0)
-                .mass(2.0)
-                .rest_delta(0.002)
-                .rest_speed(0.02)
-                .into(),
-            Spring::physical()
-                .stiffness(200.0)
-                .damping(15.0)
-                .mass(1.5)
-                .rest_delta(0.0015)
-                .rest_speed(0.015)
-                .into(),
-        ),
-        (
-            Spring::visual(time(0.5))
-                .bounce(0.2)
-                .rest_delta(0.001)
-                .rest_speed(0.01)
-                .into(),
-            Spring::visual(time(1.0))
-                .bounce(0.6)
-                .rest_delta(0.002)
-                .rest_speed(0.02)
-                .into(),
-            Spring::visual(time(0.75))
-                .bounce(0.4)
-                .rest_delta(0.0015)
-                .rest_speed(0.015)
-                .into(),
-        ),
-        (
-            Spring::timed(time(0.5))
-                .bounce(0.2)
-                .rest_delta(0.001)
-                .rest_speed(0.01)
-                .into(),
-            Spring::timed(time(1.0))
-                .bounce(0.6)
-                .rest_delta(0.002)
-                .rest_speed(0.02)
-                .into(),
-            Spring::timed(time(0.75))
-                .bounce(0.4)
-                .rest_delta(0.0015)
-                .rest_speed(0.015)
-                .into(),
-        ),
-    ];
-    for (a, b, expected) in cases {
-        let middle = Spring::interp(&a, &b, 0.5).prepare().unwrap();
-        let expected = expected.prepare().unwrap();
-        assert!(
-            middle.duration().abs_diff(expected.duration())
-                < Duration::from_nanos(2)
-        );
-        for seconds in [0.02, 0.1, 0.2] {
-            assert!(
-                (middle.sample(time(seconds)).position
-                    - expected.sample(time(seconds)).position)
-                    .abs()
-                    < 1e-9
-            );
-        }
-        assert_eq!(Spring::interp(&a, &b, -0.2), a);
-        assert_eq!(Spring::interp(&a, &b, 1.2), b);
-        assert_eq!(Spring::interp(&a, &b, f32::NAN), a);
-    }
-    let physical: Spring = Spring::physical().into();
-    let timed: Spring = Spring::timed(time(0.5)).into();
-    assert_eq!(Spring::interp(&physical, &timed, 0.5), physical);
-    assert_eq!(Spring::interp(&physical, &timed, 1.0), timed);
-}
-
-#[test]
 fn maximum_bounce_is_valid_and_uses_the_finite_damping_limit() {
     for (maximum, limited) in [
         (
-            Spring::visual(time(0.65)).bounce(1.0).prepare().unwrap(),
-            Spring::visual(time(0.65))
-                .bounce(0.99)
-                .prepare()
-                .unwrap(),
+            Spring::physical(100.0).bounce(1.0).prepare().unwrap(),
+            Spring::physical(100.0).bounce(0.99).prepare().unwrap(),
         ),
         (
             Spring::timed(time(0.65)).bounce(1.0).prepare().unwrap(),
@@ -396,21 +278,34 @@ fn maximum_bounce_is_valid_and_uses_the_finite_damping_limit() {
 }
 
 #[test]
-fn duration_accessors_match_the_scheduled_curve() {
+fn accessors_return_the_settings() {
     let timed = Spring::timed(time(0.65)).bounce(0.65);
     assert_eq!(timed.duration(), time(0.65));
-    assert_eq!(timed.settle_duration().unwrap(), timed.duration());
-
-    let visual = Spring::visual(time(0.4)).bounce(0.5);
-    assert_eq!(visual.visual_duration(), time(0.4));
-    let settle = visual.settle_duration().unwrap();
-    assert_eq!(settle, visual.prepare().unwrap().duration());
-    assert!(settle > visual.visual_duration());
-
-    let physical = Spring::physical();
+    assert_eq!(timed.prepare().unwrap().duration(), timed.duration());
     assert_eq!(
-        Spring::from(physical).settle_duration().unwrap(),
-        physical.prepare().unwrap().duration()
+        Spring::physical(250.0).bounce(0.1).stiffness(),
+        250.0
     );
-    assert!(Spring::physical().mass(0.0).settle_duration().is_err());
+}
+
+#[test]
+fn presets_swing_like_apples_and_settle_as_documented() {
+    for (preset, bounce, settles) in [
+        (presets::SMOOTH, 0.0, 0.78),
+        (presets::SNAPPY, 0.15, 0.75),
+        (presets::BOUNCY, 0.3, 0.87),
+    ] {
+        // One swing in 0.5 s: stiffness (2π / 0.5)².
+        let stiffness = (core::f64::consts::TAU / 0.5).powi(2);
+        assert!((preset.stiffness() - stiffness).abs() < 1e-9);
+        assert_eq!(
+            preset,
+            Spring::physical(stiffness).bounce(bounce)
+        );
+        let duration = preset.prepare().unwrap().duration();
+        assert!(
+            (duration.as_secs_f64() - settles).abs() < 0.01,
+            "documented {settles}s, settles in {duration:?}"
+        );
+    }
 }
