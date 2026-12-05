@@ -49,16 +49,16 @@ pub struct Timeline<W> {
     curr_index: usize,
     /// The index of the target track.
     target_index: usize,
-    /// Per track, the sequences whose first clip is an entrance: before
-    /// it plays, the field holds the entrance's start, which the world
-    /// doesn't show until it is written. Made by
+    /// The entrances that are their field's first clip in the timeline,
+    /// as (track, sequence) indices: the field holds the entrance's start
+    /// from the beginning of the timeline until it plays. Made by
     /// [`Timeline::bake_actions`]; empty without entrances.
-    held: Box<[Box<[u32]>]>,
+    holds: Box<[(u32, u32)]>,
     /// Whether the next [`queue_actions`](Self::queue_actions) writes the
-    /// current track's [`held`](Self::held) fields, as a seek writes only
-    /// the fields it sweeps over: after baking, and on entering a track
-    /// from its start.
-    write_held: bool,
+    /// [`holds`](Self::holds), which the world doesn't show until then.
+    /// Only after baking: nothing else writes a held field until its own
+    /// track plays it, and switching back over it writes its start again.
+    write_holds: bool,
     _marker: PhantomData<fn() -> W>,
 }
 
@@ -238,37 +238,39 @@ fn queue_sequence(
     }
 }
 
-/// Per track, the indices of the sequences whose first clip, the earliest
-/// in time, is an entrance.
-fn held_sequences(
+/// The entrances that are their field's first clip in the timeline, as
+/// (track, sequence) indices: the first clip of a sequence no earlier
+/// track has. An entrance after an earlier clip of its field, in any
+/// track, jumps at its own clip instead.
+fn holds(
     tracks: &[Track],
     action_table: &ActionTable,
-) -> Box<[Box<[u32]>]> {
+) -> Box<[(u32, u32)]> {
     if action_table.entrances().is_empty() {
         return Box::new([]);
     }
     let mut entrances = action_table.entrances().to_vec();
     entrances.sort_unstable();
-    tracks
-        .iter()
-        .map(|track| {
-            track
-                .sequences_spans()
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, span))| {
-                    track.clips(*span).first().is_some_and(|clip| {
-                        entrances.binary_search(&clip.id).is_ok()
-                    })
-                })
-                .map(|(index, _)| {
-                    u32::try_from(index).expect(
-                        "a track holds at most u32::MAX sequences",
-                    )
-                })
-                .collect()
-        })
-        .collect()
+    let mut holds = Vec::new();
+    for (track_index, track) in tracks.iter().enumerate() {
+        for (sequence, (key, span)) in
+            track.sequences_spans().iter().enumerate()
+        {
+            let enters =
+                track.clips(*span).first().is_some_and(|clip| {
+                    entrances.binary_search(&clip.id).is_ok()
+                });
+            if enters
+                && !tracks[..track_index]
+                    .iter()
+                    .any(|earlier| earlier.animates(key))
+            {
+                // Indices fit `u32`: see `QueuedSample`.
+                holds.push((track_index as u32, sequence as u32));
+            }
+        }
+    }
+    holds.into_boxed_slice()
 }
 
 impl<W: 'static> Timeline<W> {
@@ -281,8 +283,21 @@ impl<W: 'static> Timeline<W> {
         registry: &Registry,
         subject_world: &W,
     ) {
-        self.held = held_sequences(&self.tracks, &self.action_table);
-        self.write_held = !self.held.is_empty();
+        self.holds = holds(&self.tracks, &self.action_table);
+        self.write_holds = !self.holds.is_empty();
+        // The holding entrances' actions, for baking to tell them from
+        // entrances that jump; empty, so unallocated, without them.
+        let mut holding: Vec<ActionId> = self
+            .holds
+            .iter()
+            .map(|&(track, sequence)| {
+                let track = &self.tracks[track as usize];
+                let (_, span) =
+                    track.sequences_spans()[sequence as usize];
+                track.clips(span)[0].id
+            })
+            .collect();
+        holding.sort_unstable();
         let action_table = &self.action_table;
         self.samplers = self
             .tracks
@@ -310,6 +325,7 @@ impl<W: 'static> Timeline<W> {
                             action_id: clip.id,
                             cut,
                             returns,
+                            holding: &holding,
                             scratch: &mut scratch,
                             action_table,
                             lens_registry: &registry.lens,
@@ -345,7 +361,6 @@ impl<W: 'static> Timeline<W> {
             {
                 // From the start.
                 curr_time = Duration::ZERO;
-                self.write_held = !self.held.is_empty();
                 (
                     BoundaryMode::End,
                     self.curr_index()..self.target_index(),
@@ -398,8 +413,8 @@ impl<W: 'static> Timeline<W> {
             self.curr_index = self.target_index;
         }
 
-        if core::mem::take(&mut self.write_held) {
-            self.queue_held();
+        if core::mem::take(&mut self.write_holds) {
+            self.queue_holds();
         }
 
         let time_range = Range {
@@ -451,29 +466,43 @@ impl<W: 'static> Timeline<W> {
         self.curr_time = self.target_time;
     }
 
-    /// Queues the current track's [`held`](Self::held) fields for the
-    /// target time, as if a seek had swept the whole track.
-    fn queue_held(&mut self) {
-        let Some(held) = self.held.get(self.curr_index) else {
-            return;
-        };
-        let track = &self.tracks[self.curr_index];
-        let whole = Range {
-            start: Duration::ZERO,
-            end: track.duration(),
-        };
-        for &sequence in held {
+    /// Queues every [`hold`](Self::holds) the playhead hasn't passed:
+    /// the current track's for the target time, as if a seek had swept
+    /// the whole track, and later tracks' at their start.
+    fn queue_holds(&mut self) {
+        for &(track_index, sequence) in &self.holds {
+            let track = &self.tracks[track_index as usize];
             let (key, span) =
                 track.sequences_spans()[sequence as usize];
-            queue_sequence(
-                &mut self.queue,
-                self.curr_index as u32,
-                track,
-                key,
-                span,
-                whole,
-                self.target_time,
-            );
+            match (track_index as usize).cmp(&self.curr_index) {
+                // Entered already: the world shows what its track left.
+                Ordering::Less => {}
+                Ordering::Equal => queue_sequence(
+                    &mut self.queue,
+                    track_index,
+                    track,
+                    key,
+                    span,
+                    Range {
+                        start: Duration::ZERO,
+                        end: track.duration(),
+                    },
+                    self.target_time,
+                ),
+                Ordering::Greater => {
+                    self.queue.insert(
+                        key,
+                        QueuedSample {
+                            track: track_index,
+                            clip: span.offset as u32,
+                            mode: SampleMode::Start,
+                            // The farthest keyframe, so the current
+                            // track's writes to aliasing memory land last.
+                            keyframe: Duration::MAX,
+                        },
+                    );
+                }
+            }
         }
     }
 
@@ -850,10 +879,32 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
         self.action_table.add_back(target, field)
     }
 
-    /// An entrance of `path` of `target`: from `start` to the value earlier
-    /// actions left it at. If no earlier clip changes the field, it holds
-    /// `start` until this clip begins, so an object can wait hidden for
-    /// its turn.
+    /// An entrance of `path` of `target`, with interpolation using
+    /// [`Interpolation::interp`]: see [`from_builder`](Self::from_builder).
+    pub fn from<I, S, T, M>(
+        &mut self,
+        target: I,
+        path: Path<S, T>,
+        start: T,
+    ) -> InterpActionBuilder<'_, T>
+    where
+        W: SubjectSource<I, S> + 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        T: Interpolation<M> + Clone + ThreadSafe,
+    {
+        self.from_builder(target, path, start)
+            .with_interp(T::interp)
+    }
+
+    /// An entrance of `path` of `target`: from `start` to the value
+    /// earlier actions left it at. Without interpolation, returning an
+    /// [`ActionBuilder`] for manual configuration.
+    ///
+    /// If no earlier clip changes the field, in this track or an earlier
+    /// one, the field holds `start` from the beginning of the timeline
+    /// until this clip begins, so an object can wait hidden for its turn.
+    /// Otherwise it jumps to `start` when this clip begins.
     ///
     /// # Examples
     ///
@@ -985,8 +1036,8 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
             queue: IndexMap::default(),
             touched: Vec::new(),
             curr_time: Duration::ZERO,
-            held: Box::new([]),
-            write_held: false,
+            holds: Box::new([]),
+            write_holds: false,
             target_time: Duration::ZERO,
             curr_index: 0,
             target_index: 0,

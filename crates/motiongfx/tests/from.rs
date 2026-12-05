@@ -1,11 +1,12 @@
-//! Entrances: `from_builder` starts an action at a given value instead
-//! of where earlier actions left the field, animating back to it. The
-//! first such clip in time also gives the field its value before the clip.
+//! Entrances: `from` starts an action at a given value instead of where
+//! earlier actions left the field, animating back to it. An entrance
+//! that is its field's first clip in the timeline also gives the field
+//! its value before the clip, through every earlier track.
 
 use std::time::Duration;
 
 use motiongfx::prelude::*;
-use motiongfx::track::{all, chain, delay};
+use motiongfx::track::{Track, all, chain, delay};
 
 mod common;
 use common::{
@@ -26,9 +27,7 @@ fn from_x(
     start: f32,
     duration: Duration,
 ) -> TrackFragment {
-    b.from_builder(CUBE, x_path(), start)
-        .with_interp(lerp_f32)
-        .play(duration)
+    b.from(CUBE, x_path(), start).play(duration)
 }
 
 /// A linear `translation.x` change to `target` over `duration`.
@@ -136,25 +135,106 @@ fn a_spring_starts_from_the_start() {
     );
 }
 
-#[test]
-fn entering_a_later_track_holds_its_first_start() {
-    // Track 0 slides x to 5; track 1 waits 1 s, then enters from 9.
+/// Bakes `tracks` from x = `START`, then samples each
+/// `(track, time, x)` in order.
+fn check_tracks(
+    build: impl FnOnce(&mut TimelineBuilder<'_, World>) -> Vec<Track>,
+    expected: &[(usize, Duration, f32)],
+) {
     let mut registry = Registry::new();
     let mut b = registry.create_builder::<World>();
-    let first = to_x(&mut b, 5.0, s(1)).compile();
-    let second = delay(s(1), from_x(&mut b, 9.0, s(1))).compile();
-    let tracks =
-        motiongfx::track::TrackList::collect(vec![first, second])
-            .expect("two tracks");
+    let tracks = motiongfx::track::TrackList::collect(build(&mut b))
+        .expect("at least one track");
     let mut timeline = b.compile(tracks);
     let mut world = world_starting_at(Vec3 {
         x: START,
         ..Vec3::default()
     });
     timeline.bake_actions(&registry, &world);
-    assert_eq!(sample_at(&mut timeline, &mut world, s(1)).x, 5.0);
-    timeline.set_target_track(1);
-    assert_eq!(sample_at(&mut timeline, &mut world, ms(500)).x, 9.0);
+    for &(track, time, x) in expected {
+        timeline.set_target_track(track);
+        let sampled = sample_at(&mut timeline, &mut world, time).x;
+        assert!(
+            (sampled - x).abs() < 1e-4,
+            "track {track} at {time:?}: {sampled}, expected {x}"
+        );
+    }
+}
+
+#[test]
+fn a_first_entrance_holds_through_earlier_tracks() {
+    // Track 0 only moves y; track 1 enters x from 9. Track 0 shows x at
+    // 9 whether it is played into or rewound into.
+    check_tracks(
+        |b| {
+            let y = b
+                .to_builder(CUBE, path!(Transform.translation.y), 5.0)
+                .with_interp(lerp_f32)
+                .play(s(1));
+            vec![y.compile(), from_x(b, 9.0, s(1)).compile()]
+        },
+        &[
+            (0, ms(500), 9.0),
+            (1, ms(500), 5.0),
+            (1, s(1), START),
+            (0, s(1), 9.0),
+            (0, ms(500), 9.0),
+        ],
+    );
+}
+
+#[test]
+fn an_entrance_after_an_earlier_track_does_not_hold() {
+    // Track 0 slides x to 5; track 1 waits 1 s, then enters from 9. x
+    // was changed before, so it doesn't show 9 until the entrance plays.
+    // Like every action in a later track, the entrance bakes from the
+    // world before the timeline, so it returns to x's original value.
+    check_tracks(
+        |b| {
+            vec![
+                to_x(b, 5.0, s(1)).compile(),
+                delay(s(1), from_x(b, 9.0, s(1))).compile(),
+            ]
+        },
+        &[
+            (0, s(1), 5.0),
+            (1, ms(500), 5.0),
+            (1, ms(1500), 5.0),
+            (1, s(2), START),
+            (1, ms(500), START),
+            (0, s(1), 5.0),
+        ],
+    );
+}
+
+#[test]
+fn a_hold_in_the_current_track_follows_the_playhead() {
+    // A hold two tracks ahead stays written while the playhead moves
+    // through the tracks before it.
+    check_tracks(
+        |b| {
+            vec![
+                wait_track(b),
+                wait_track(b),
+                delay(ms(500), from_x(b, 9.0, s(1))).compile(),
+            ]
+        },
+        &[
+            (0, ms(500), 9.0),
+            (1, ms(500), 9.0),
+            (2, ms(250), 9.0),
+            (2, s(1), 5.0),
+            (0, s(0), 9.0),
+        ],
+    );
+}
+
+/// A one-second track that animates nothing the tests read.
+fn wait_track(b: &mut TimelineBuilder<'_, World>) -> Track {
+    b.to_builder(CUBE, path!(Transform.translation.z), 1.0)
+        .with_interp(lerp_f32)
+        .play(s(1))
+        .compile()
 }
 
 #[test]

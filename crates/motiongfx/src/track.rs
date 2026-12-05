@@ -1044,6 +1044,17 @@ impl Track {
         )
     }
 
+    /// Whether this track animates `key`: its field of its subject.
+    pub(crate) fn animates(&self, key: &ActionKey) -> bool {
+        self.lookup_field_spans(*key.field()).is_some_and(|spans| {
+            spans
+                .binary_search_by_key(key.subject_id(), |(key, _)| {
+                    *key.subject_id()
+                })
+                .is_ok()
+        })
+    }
+
     #[inline]
     pub fn field_lookups(&self) -> &[(UntypedField, Span)] {
         &self.field_lookups

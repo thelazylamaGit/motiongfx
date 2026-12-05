@@ -5,7 +5,9 @@ use crate::ThreadSafe;
 use crate::action::{
     ActionId, ActionTable, Segment, UntypedSubjectId,
 };
-use crate::pipeline::sample::{Curve, Sampler, sampler};
+use crate::pipeline::sample::{
+    Curve, Sampler, entrance_sampler, sampler,
+};
 use crate::registry::LensRegistry;
 use crate::subject::SubjectId;
 use crate::track::{Base, Capture, Returns};
@@ -62,6 +64,9 @@ pub(crate) struct BakeClipCtx<'a, W> {
     pub cut: Option<f32>,
     /// The track's returns, or `None` if it has none.
     pub returns: Option<&'a Returns>,
+    /// The entrances that hold their start from the beginning of the
+    /// timeline, sorted: see `Timeline::holds`.
+    pub holding: &'a [ActionId],
     pub scratch: &'a mut BakeScratch,
     pub action_table: &'a ActionTable,
     pub lens_registry: &'a LensRegistry,
@@ -108,13 +113,19 @@ where
             |source: &S| lens.get_ref(source).clone(),
         ),
     };
-    let segment = match end {
-        Some(end) => Segment::new(start, end),
-        // No target: an entrance, from its start to where earlier clips
-        // left the field.
-        None => Segment::new(
-            ctx.action_table.get_from::<T>(&ctx.action_id)?.clone(),
-            start,
+    // No target: an entrance, from its start to where earlier clips left
+    // the field. Unless it holds its start, the field shows that value
+    // until it plays.
+    let (segment, jumps) = match end {
+        Some(end) => (Segment::new(start, end), false),
+        None => (
+            Segment::new(
+                ctx.action_table
+                    .get_from::<T>(&ctx.action_id)?
+                    .clone(),
+                start,
+            ),
+            ctx.holding.binary_search(&ctx.action_id).is_err(),
         ),
     };
     let curve = Curve::of(ctx.action_table, ctx.action_id);
@@ -132,7 +143,12 @@ where
         kept.ends.insert(ctx.action_id, segment.end.clone());
     }
 
-    Some(sampler(segment, curve?, lens, subject_id))
+    let curve = curve?;
+    Some(if jumps {
+        entrance_sampler(segment, curve, lens, subject_id)
+    } else {
+        sampler(segment, curve, lens, subject_id)
+    })
 }
 
 /// The end of action `id` from `start`: its closure's result, or its

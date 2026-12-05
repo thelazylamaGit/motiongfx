@@ -103,6 +103,34 @@ where
     })
 }
 
+/// [`sampler`] for an entrance that jumps to its start when it plays:
+/// before then, the field shows the value earlier clips left, which is
+/// the entrance's end.
+pub(crate) fn entrance_sampler<W, I, S, T>(
+    segment: Segment<T>,
+    curve: Curve<T>,
+    lens: Lens<S, T>,
+    subject: I,
+) -> Sampler<W>
+where
+    W: SubjectSource<I, S>,
+    I: SubjectId,
+    S: 'static,
+    T: Clone + ThreadSafe,
+{
+    Box::new(move |world: &mut W, mode: SampleMode| {
+        let target = match mode {
+            SampleMode::Start | SampleMode::End => {
+                segment.end.clone()
+            }
+            SampleMode::Interp(t) => curve.value_at(&segment, t),
+        };
+        world.apply_source(subject, |source| {
+            *lens.get_mut(source) = target;
+        });
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use motiongfx_interp::interpolation::Interpolation;
