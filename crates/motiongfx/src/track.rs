@@ -507,6 +507,10 @@ impl TrackFragment {
             };
         }
 
+        // Stable: `merged` sorted by key, subject first, so each field's
+        // sequences stay in subject order, which `Track::subject_sequences`
+        // searches. Few distinct fields make this sort cheap; one sort by
+        // (field, subject) measured slower (see docs/compile-order.md).
         sequences.sort_by_key(|(key, _)| *key.field());
 
         // The combinators accumulate `duration` independently of the
@@ -976,15 +980,16 @@ fn resolve_conflicts(
 /// in a flat array with spans for quick access.
 #[derive(Debug, Clone)]
 pub struct Track {
-    // TODO: Use this to optimized baking/sampling? (There are no
-    // use case for the lookups atm!)
-    /// Lookup from each field to the range of actions affecting it.
+    /// Lookup from each field to the range of actions affecting it,
+    /// sorted by field.
     ///
     /// Each entry holds an [`UntypedField`] and a [`Span`] into
-    /// `clip_spans`.
+    /// `sequence_spans`.
     field_lookups: Box<[(UntypedField, Span)]>,
 
-    /// [`ActionClip`]s grouped by [`ActionKey`] in sorted order.
+    /// [`ActionClip`]s grouped by [`ActionKey`], sorted by field, then
+    /// subject: each of `field_lookups`' spans is one run, in subject
+    /// order.
     ///
     /// Each entry holds an [`ActionKey`] and a [`Span`] into
     /// `clip_arena`.
@@ -1047,6 +1052,36 @@ impl Track {
     #[inline]
     pub fn sequences_spans(&self) -> &[(ActionKey, Span)] {
         &self.sequence_spans
+    }
+
+    /// The sequences animating `subject` through any field of the
+    /// `source` type, at most one per field, in field order.
+    ///
+    /// For an integration that must know which sequences touch a
+    /// subject's data, such as one ordering derived values after the
+    /// fields they read. Fields sort by source type first, and each
+    /// field's sequences by subject, so this is a binary search per
+    /// field of `source`, without sorting or allocating.
+    pub fn subject_sequences(
+        &self,
+        subject: UntypedSubjectId,
+        source: TypeId,
+    ) -> impl Iterator<Item = &(ActionKey, Span)> {
+        let start = self
+            .field_lookups
+            .partition_point(|(field, _)| field.source_id() < source);
+        self.field_lookups[start..]
+            .iter()
+            .take_while(move |(field, _)| field.source_id() == source)
+            .filter_map(move |(_, span)| {
+                let run = &self.sequence_spans
+                    [span.offset..span.offset + span.len];
+                let found = run.partition_point(|(key, _)| {
+                    *key.subject_id() < subject
+                });
+                run.get(found)
+                    .filter(|(key, _)| *key.subject_id() == subject)
+            })
     }
 
     /// Every clip, grouped by sequence: each [`Span`] indexes into it.
@@ -1532,6 +1567,71 @@ mod tests {
             covered, lanes,
             "field spans must cover every lane"
         );
+    }
+
+    #[test]
+    fn subject_sequences_finds_each_field_of_one_subject_and_source()
+    {
+        const DUMMY: Sequence = Sequence::new(clip(0));
+        struct Other;
+
+        let mut ids = IdRegistry::new();
+        let subjects = (0..4)
+            .map(|id| {
+                UntypedSubjectId::new::<DummyId>(
+                    ids.register_instance(DummyId(id)),
+                )
+            })
+            .collect::<Vec<_>>();
+        let a = UntypedField::placeholder_with_path("a");
+        let b = UntypedField::placeholder_with_path("b");
+        let other = UntypedField::new::<Other, f32>("c");
+
+        // Subjects authored out of order, every subject on `a` and
+        // `other`, only some on `b`.
+        let mut fragment = TrackFragment::new();
+        for &subject in subjects.iter().rev() {
+            fragment = fragment
+                .upsert_sequence(
+                    ActionKey::new(subject, a),
+                    DUMMY.clone(),
+                )
+                .upsert_sequence(
+                    ActionKey::new(subject, other),
+                    DUMMY.clone(),
+                );
+        }
+        for &subject in &subjects[1..3] {
+            fragment = fragment.upsert_sequence(
+                ActionKey::new(subject, b),
+                DUMMY.clone(),
+            );
+        }
+        let track = fragment.compile();
+
+        let found = |subject, source| {
+            track
+                .subject_sequences(subject, source)
+                .map(|(key, _)| *key)
+                .collect::<Vec<_>>()
+        };
+        let unit = TypeId::of::<()>();
+        for (index, &subject) in subjects.iter().enumerate() {
+            let mut expected = vec![ActionKey::new(subject, a)];
+            if (1..3).contains(&index) {
+                expected.push(ActionKey::new(subject, b));
+            }
+            assert_eq!(
+                found(subject, unit),
+                expected,
+                "subject {index}"
+            );
+            assert_eq!(
+                found(subject, TypeId::of::<Other>()),
+                [ActionKey::new(subject, other)],
+            );
+        }
+        assert!(found(subjects[0], TypeId::of::<u8>()).is_empty());
     }
 
     mod compile {
