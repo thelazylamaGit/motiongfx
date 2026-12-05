@@ -87,8 +87,9 @@ swing takes about `2π / √stiffness` seconds), and bounce sets its damping
 independently. `Spring::timed(duration).bounce(...)` instead fits the full
 settling tail into exactly the requested time, using preparation-time
 frequency calibration. `spring::presets` holds `SMOOTH`, `SNAPPY` and
-`BOUNCY`, modelled on Apple's springs. `Spring` implements `Display` for
-main-parameter readouts.
+`BOUNCY`, modelled on Apple's springs. `Spring` implements `Interpolation<()>`,
+so settings animate like any other value (a running spring keeps the
+settings it was prepared with), and `Display` for main-parameter readouts.
 Rest tolerances use **normalized displacement and displacement/second**, not
 pixels. This makes fixed analytical-curve scheduling independent of target
 distance. The endpoint snaps the small residual to exact position 1, velocity 0.

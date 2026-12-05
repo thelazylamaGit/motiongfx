@@ -259,6 +259,71 @@ fn timed_rest_overrides_change_the_response_without_changing_duration()
 }
 
 #[test]
+fn settings_interpolation_covers_all_parameters_and_preserves_kinds()
+{
+    use motiongfx_interp::interpolation::Interpolation;
+    let cases: [(Spring, Spring, Spring); 2] = [
+        (
+            Spring::physical(100.0)
+                .bounce(0.2)
+                .rest_delta(0.001)
+                .rest_speed(0.01)
+                .into(),
+            Spring::physical(300.0)
+                .bounce(0.6)
+                .rest_delta(0.002)
+                .rest_speed(0.02)
+                .into(),
+            Spring::physical(200.0)
+                .bounce(0.4)
+                .rest_delta(0.0015)
+                .rest_speed(0.015)
+                .into(),
+        ),
+        (
+            Spring::timed(time(0.5))
+                .bounce(0.2)
+                .rest_delta(0.001)
+                .rest_speed(0.01)
+                .into(),
+            Spring::timed(time(1.0))
+                .bounce(0.6)
+                .rest_delta(0.002)
+                .rest_speed(0.02)
+                .into(),
+            Spring::timed(time(0.75))
+                .bounce(0.4)
+                .rest_delta(0.0015)
+                .rest_speed(0.015)
+                .into(),
+        ),
+    ];
+    for (a, b, expected) in cases {
+        let middle = Spring::interp(&a, &b, 0.5).prepare().unwrap();
+        let expected = expected.prepare().unwrap();
+        assert!(
+            middle.duration().abs_diff(expected.duration())
+                < Duration::from_nanos(2)
+        );
+        for seconds in [0.02, 0.1, 0.2] {
+            assert!(
+                (middle.sample(time(seconds)).position
+                    - expected.sample(time(seconds)).position)
+                    .abs()
+                    < 1e-9
+            );
+        }
+        assert_eq!(Spring::interp(&a, &b, -0.2), a);
+        assert_eq!(Spring::interp(&a, &b, 1.2), b);
+        assert_eq!(Spring::interp(&a, &b, f32::NAN), a);
+    }
+    let physical: Spring = Spring::physical(100.0).into();
+    let timed: Spring = Spring::timed(time(0.5)).into();
+    assert_eq!(Spring::interp(&physical, &timed, 0.5), physical);
+    assert_eq!(Spring::interp(&physical, &timed, 1.0), timed);
+}
+
+#[test]
 fn maximum_bounce_is_valid_and_uses_the_finite_damping_limit() {
     for (maximum, limited) in [
         (

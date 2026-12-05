@@ -72,7 +72,7 @@ rest tolerances they settle in about 0.78 s, 0.75 s and 0.87 s. For an exact
 end with the same feel, use a timed spring with the same bounce. Presets
 adjust like any setting: `presets::SNAPPY.bounce(0.2)`.
 
-### Removed: visual springs, arrival, settings interpolation
+### Removed: visual springs and arrival
 
 The first version (2026-11-13) also had `Spring::visual(duration)`, Motion's
 `visualDuration`: SwiftUI's perceptual duration, scaled by 1.2. Its duration
@@ -80,9 +80,18 @@ set the pace, not the end, so on a timeline it behaved like a physical spring
 with a different speed setting, and timed springs cover "this long, this
 bouncy" with an exact end. It was removed with `SpringCurve::arrival` (the
 first 95% crossing, computed by a 64-step search on every `prepare` but read
-only by tests), `settle_duration` (`prepare()?.duration()`), damping and mass,
-and the `Interpolation` impl that blended settings for the curve demo, which
-now shows the presets instead.
+only by tests), `settle_duration` (`prepare()?.duration()`), and damping
+and mass.
+
+### Animating settings
+
+`Spring` implements `Interpolation<()>`, so spring settings animate like any
+other value (`signal(spring).to(other)`): a scene explaining springs can morph
+a graph from one setting to another. Same-kind settings blend every parameter,
+including duration and rest tolerances; different kinds switch at the end
+rather than mixing units. Animating settings changes the settings, never a
+spring already prepared from them: a spring action keeps the coefficients it
+was prepared with when the scene compiled.
 
 ### Settling
 
