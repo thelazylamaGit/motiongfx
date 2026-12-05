@@ -121,6 +121,10 @@ impl<T> ActionStorage<T> {
 /// allocation. See [`ActionTable::add_to`].
 pub(crate) struct FixedTarget<T>(pub T);
 
+/// Where an entrance starts, instead of where earlier actions left the
+/// field. See [`ActionTable::add_from`].
+pub(crate) struct FixedStart<T>(pub T);
+
 /// A storage value for a custom [`InterpFn`].
 ///
 /// This can be optionally inserted alongside [`ActionStorage`]

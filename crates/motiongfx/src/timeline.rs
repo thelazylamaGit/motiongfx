@@ -49,6 +49,16 @@ pub struct Timeline<W> {
     curr_index: usize,
     /// The index of the target track.
     target_index: usize,
+    /// Per track, the sequences whose first clip is an entrance: before
+    /// it plays, the field holds the entrance's start, which the world
+    /// doesn't show until it is written. Made by
+    /// [`Timeline::bake_actions`]; empty without entrances.
+    held: Box<[Box<[u32]>]>,
+    /// Whether the next [`queue_actions`](Self::queue_actions) writes the
+    /// current track's [`held`](Self::held) fields, as a seek writes only
+    /// the fields it sweeps over: after baking, and on entering a track
+    /// from its start.
+    write_held: bool,
     _marker: PhantomData<fn() -> W>,
 }
 
@@ -228,6 +238,39 @@ fn queue_sequence(
     }
 }
 
+/// Per track, the indices of the sequences whose first clip, the earliest
+/// in time, is an entrance.
+fn held_sequences(
+    tracks: &[Track],
+    action_table: &ActionTable,
+) -> Box<[Box<[u32]>]> {
+    if action_table.entrances().is_empty() {
+        return Box::new([]);
+    }
+    let mut entrances = action_table.entrances().to_vec();
+    entrances.sort_unstable();
+    tracks
+        .iter()
+        .map(|track| {
+            track
+                .sequences_spans()
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, span))| {
+                    track.clips(*span).first().is_some_and(|clip| {
+                        entrances.binary_search(&clip.id).is_ok()
+                    })
+                })
+                .map(|(index, _)| {
+                    u32::try_from(index).expect(
+                        "a track holds at most u32::MAX sequences",
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
 impl<W: 'static> Timeline<W> {
     /// Bakes every clip's [`Segment`](crate::action::Segment) into the
     /// sampler that writes it. Clips are visited in start-time order over
@@ -238,6 +281,8 @@ impl<W: 'static> Timeline<W> {
         registry: &Registry,
         subject_world: &W,
     ) {
+        self.held = held_sequences(&self.tracks, &self.action_table);
+        self.write_held = !self.held.is_empty();
         let action_table = &self.action_table;
         self.samplers = self
             .tracks
@@ -300,6 +345,7 @@ impl<W: 'static> Timeline<W> {
             {
                 // From the start.
                 curr_time = Duration::ZERO;
+                self.write_held = !self.held.is_empty();
                 (
                     BoundaryMode::End,
                     self.curr_index()..self.target_index(),
@@ -352,6 +398,10 @@ impl<W: 'static> Timeline<W> {
             self.curr_index = self.target_index;
         }
 
+        if core::mem::take(&mut self.write_held) {
+            self.queue_held();
+        }
+
         let time_range = Range {
             start: curr_time.min(self.target_time()),
             end: curr_time.max(self.target_time()),
@@ -399,6 +449,32 @@ impl<W: 'static> Timeline<W> {
         });
 
         self.curr_time = self.target_time;
+    }
+
+    /// Queues the current track's [`held`](Self::held) fields for the
+    /// target time, as if a seek had swept the whole track.
+    fn queue_held(&mut self) {
+        let Some(held) = self.held.get(self.curr_index) else {
+            return;
+        };
+        let track = &self.tracks[self.curr_index];
+        let whole = Range {
+            start: Duration::ZERO,
+            end: track.duration(),
+        };
+        for &sequence in held {
+            let (key, span) =
+                track.sequences_spans()[sequence as usize];
+            queue_sequence(
+                &mut self.queue,
+                self.curr_index as u32,
+                track,
+                key,
+                span,
+                whole,
+                self.target_time,
+            );
+        }
     }
 
     /// Writes every sample marked by [`Self::queue_actions`] into the
@@ -774,6 +850,69 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
         self.action_table.add_back(target, field)
     }
 
+    /// An entrance of `path` of `target`: from `start` to the value earlier
+    /// actions left it at. If no earlier clip changes the field, it holds
+    /// `start` until this clip begins, so an object can wait hidden for
+    /// its turn.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::*;
+    ///
+    /// #[derive(Clone, Default)]
+    /// struct Point {
+    ///     x: f32,
+    /// }
+    /// struct World(Point);
+    /// impl SubjectSource<u32, Point> for World {
+    ///     fn get_source(&self, _: u32) -> Option<&Point> {
+    ///         Some(&self.0)
+    ///     }
+    ///     fn apply_source<R>(
+    ///         &mut self,
+    ///         _: u32,
+    ///         f: impl FnOnce(&mut Point) -> R,
+    ///     ) -> Option<R> {
+    ///         Some(f(&mut self.0))
+    ///     }
+    /// }
+    ///
+    /// let mut registry = Registry::new();
+    /// let mut b = registry.create_builder::<World>();
+    /// // Waits a second at 0, then enters to where x is.
+    /// let enter = b
+    ///     .from_builder(0, path!(Point.x), 0.0)
+    ///     .with_interp(|a: &f32, b: &f32, t| a + (b - a) * t)
+    ///     .play(s(1));
+    /// let mut timeline =
+    ///     b.compile(motiongfx::track::delay(s(1), enter).compile());
+    ///
+    /// let mut world = World(Point { x: 4.0 });
+    /// timeline.bake_actions(&registry, &world);
+    /// for (time, x) in [(ms(500), 0.0), (ms(1500), 2.0), (s(2), 4.0)] {
+    ///     timeline.set_target_time(time);
+    ///     timeline.queue_actions();
+    ///     timeline.sample_queued_actions(&mut world);
+    ///     assert_eq!(world.0.x, x);
+    /// }
+    /// ```
+    pub fn from_builder<I, S, T>(
+        &mut self,
+        target: I,
+        path: Path<S, T>,
+        start: T,
+    ) -> ActionBuilder<'_, T>
+    where
+        W: SubjectSource<I, S> + 'static,
+        I: SubjectId,
+        S: Clone + ThreadSafe,
+        T: Clone + ThreadSafe,
+    {
+        let field = self.register::<I, S, T>(path);
+        self.action_table.add_from(target, field, start)
+    }
+
     /// Register the pipeline that bakes and samples `path`, returning
     /// its field.
     fn register<I, S, T>(&mut self, path: Path<S, T>) -> UntypedField
@@ -846,6 +985,8 @@ impl<'a, W: 'static> TimelineBuilder<'a, W> {
             queue: IndexMap::default(),
             touched: Vec::new(),
             curr_time: Duration::ZERO,
+            held: Box::new([]),
+            write_held: false,
             target_time: Duration::ZERO,
             curr_index: 0,
             target_index: 0,

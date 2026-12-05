@@ -107,8 +107,16 @@ where
             &start,
             |source: &S| lens.get_ref(source).clone(),
         ),
-    }?;
-    let segment = Segment::new(start, end);
+    };
+    let segment = match end {
+        Some(end) => Segment::new(start, end),
+        // No target: an entrance, from its start to where earlier clips
+        // left the field.
+        None => Segment::new(
+            ctx.action_table.get_from::<T>(&ctx.action_id)?.clone(),
+            start,
+        ),
+    };
     let curve = Curve::of(ctx.action_table, ctx.action_id);
     *lens.get_mut(source) = match (ctx.cut, curve) {
         (Some(kept), Some(curve)) => curve.value_at(&segment, kept),

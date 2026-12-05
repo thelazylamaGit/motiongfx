@@ -2,6 +2,8 @@ use core::any::TypeId;
 use core::marker::PhantomData;
 use core::time::Duration;
 
+use alloc::vec::Vec;
+
 use field_path::field::UntypedField;
 use motiongfx_interp::ease::EaseFn;
 use typarena::ColumnId;
@@ -13,7 +15,8 @@ use super::id_registry::{
 };
 use super::{
     Action, ActionClip, ActionKey, ActionStorage, EaseStorage,
-    FixedTarget, InterpFn, InterpStorage, UntypedSubjectId,
+    FixedStart, FixedTarget, InterpFn, InterpStorage,
+    UntypedSubjectId,
 };
 use crate::ThreadSafe;
 use crate::resources::Resources;
@@ -36,6 +39,9 @@ pub struct ActionTable {
     resources: Resources,
     key_col: ColumnId,
     ease_col: ColumnId,
+    /// The actions added with [`add_from`](Self::add_from), which can
+    /// hold their start before they play.
+    entrances: Vec<ActionId>,
 }
 
 impl ActionTable {
@@ -50,6 +56,7 @@ impl ActionTable {
             resources: Resources::default(),
             key_col,
             ease_col,
+            entrances: Vec::new(),
         }
     }
 
@@ -82,6 +89,26 @@ impl ActionTable {
     {
         let (id, key) = self.insert_key(target, field.into());
         self.table.insert(id, FixedTarget(value));
+        self.builder(id, key)
+    }
+
+    /// Adds an entrance: an action that jumps `field` of `target` to
+    /// `start` when it begins and animates to the value earlier actions
+    /// left. If its clip is the field's first in time, the field holds
+    /// `start` until the clip begins.
+    pub fn add_from<I, T>(
+        &mut self,
+        target: I,
+        field: impl Into<UntypedField>,
+        start: T,
+    ) -> ActionBuilder<'_, T>
+    where
+        I: SubjectId,
+        T: ThreadSafe,
+    {
+        let (id, key) = self.insert_key(target, field.into());
+        self.table.insert(id, FixedStart(start));
+        self.entrances.push(id);
         self.builder(id, key)
     }
 
@@ -151,6 +178,7 @@ impl ActionTable {
             cleanup(&mut self.resources, key.subject_id().uid());
         }
         self.table.remove_row(&id);
+        self.entrances.retain(|&entrance| entrance != id);
         self.id_gen.recycle(id);
 
         Some(key)
@@ -164,6 +192,22 @@ impl ActionTable {
         id: &ActionId,
     ) -> Option<&T> {
         self.table.get::<FixedTarget<T>>(id).map(|fixed| &fixed.0)
+    }
+
+    /// The actions added with [`add_from`](Self::add_from), in the order
+    /// they were added.
+    pub(crate) fn entrances(&self) -> &[ActionId] {
+        &self.entrances
+    }
+
+    /// The start of action `id`, if it was added with
+    /// [`add_from`](Self::add_from).
+    #[inline]
+    pub(crate) fn get_from<T: ThreadSafe>(
+        &self,
+        id: &ActionId,
+    ) -> Option<&T> {
+        self.table.get::<FixedStart<T>>(id).map(|start| &start.0)
     }
 
     #[inline]
