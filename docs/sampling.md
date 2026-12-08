@@ -2,6 +2,24 @@
 
 Status: implemented 2026-12-05.
 
+## Held alias restoration (2026-12-08)
+
+The clip interval index must include held ancestor/descendant fields when
+another field of the same subject writes. For example, animate a vector's
+`x`, then the whole vector, hold, and animate `x` again. Seeking backwards
+into the hold crosses only the last `x` clip. Sampling its sequence alone
+restores the earlier `x` target and misses the whole-vector target that
+superseded it.
+
+Compilation now groups connected aliasing paths by subject and source
+type. Sampling expands touched sequences to their alias group and uses the
+existing keyframe ordering to restore the held values. Groups are stored
+only for actual aliases; idle holds skip the group scan and write nothing.
+The core regression checks forward, backward and shuffled seeks through
+parent and child holds. Scenery also covers a fitted chart zoom followed
+by direct x/y domain animations; six CPU-rendered NVDA frames across the
+zoom and its settled hold matched byte for byte in both seek directions.
+
 ## Problem
 
 Every queued write looked its action up again, every frame: the pipeline by

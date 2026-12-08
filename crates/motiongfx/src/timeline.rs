@@ -422,19 +422,43 @@ impl<W: 'static> Timeline<W> {
             end: curr_time.max(self.target_time()),
         };
 
-        // Only sequences with a clip touching the swept range can need a
-        // write: a range strictly inside a gap leaves the value written on
-        // entering it. Marking them in a bitset and visiting it in order
-        // queues exactly what checking every sequence would, in the same
-        // order, at a cost that follows what is animating.
+        // Start with clips crossed by the seek. Aliasing fields below
+        // also restore settled values that another member could overwrite.
         let track = &self.tracks[self.curr_index];
         let spans = track.sequences_spans();
         let touched = &mut self.touched;
         touched.clear();
         touched.resize(spans.len().div_ceil(64), 0);
+        let mut crossed_clip = false;
         track.sequences_touching(time_range, |sequence| {
+            crossed_clip = true;
             touched[sequence as usize / 64] |= 1 << (sequence % 64);
         });
+        let restore_boundaries = !self.queue.is_empty();
+        if crossed_clip || restore_boundaries {
+            for group in track.alias_groups() {
+                if group.iter().any(|&sequence| {
+                    touched[sequence / 64] & (1 << (sequence % 64))
+                        != 0
+                        || (restore_boundaries
+                            && self
+                                .queue
+                                .contains_key(&spans[sequence].0))
+                }) {
+                    for &sequence in group.iter() {
+                        touched[sequence / 64] |=
+                            1 << (sequence % 64);
+                    }
+                }
+            }
+        }
+        // The interval index already filtered untouched independent
+        // sequences. Use the full range here so alias restoration isn't
+        // skipped just because its own clips lie outside the seek.
+        let restore_range = Range {
+            start: Duration::ZERO,
+            end: track.duration(),
+        };
         for (word_index, &word) in touched.iter().enumerate() {
             let mut word = word;
             while word != 0 {
@@ -448,7 +472,7 @@ impl<W: 'static> Timeline<W> {
                     track,
                     key,
                     span,
-                    time_range,
+                    restore_range,
                     self.target_time,
                 );
             }

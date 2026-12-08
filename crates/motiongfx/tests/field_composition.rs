@@ -3,12 +3,74 @@
 //! compile.
 
 use motiongfx::prelude::*;
+use motiongfx::track::{chain, delay};
 
 mod common;
 use common::{
     CUBE, Transform, Vec3, World, lerp_f32, lerp_vec3, sample_at,
     world_starting_at,
 };
+
+#[test]
+fn held_aliases_are_restored_when_seeking_in_either_direction() {
+    let mut registry = Registry::new();
+    let mut builder = registry.create_builder::<World>();
+    let part = builder
+        .act_builder(CUBE, path!(Transform.translation.x), |_| 6.0)
+        .with_interp(lerp_f32)
+        .play(s(1));
+    let whole = builder
+        .act_builder(CUBE, path!(Transform.translation), |_| Vec3 {
+            x: 10.0,
+            y: 20.0,
+            z: 30.0,
+        })
+        .with_interp(lerp_vec3)
+        .play(s(1));
+    let later_part = builder
+        .act_builder(CUBE, path!(Transform.translation.x), |_| 40.0)
+        .with_interp(lerp_f32)
+        .play(s(1));
+    let sibling = builder
+        .act_builder(CUBE, path!(Transform.translation.y), |_| 50.0)
+        .with_interp(lerp_f32)
+        .play(s(1));
+    let track = chain([
+        part,
+        whole,
+        delay(s(1), later_part),
+        delay(s(1), sibling),
+        delay(s(1), TrackFragment::default()),
+    ]);
+    let mut timeline = builder.compile(track.compile());
+    let mut world = world_starting_at(Vec3::default());
+    timeline.bake_actions(&registry, &world);
+
+    // Include holds after both the parent and child writes, then revisit
+    // them backwards and out of order. Held siblings must survive too.
+    let times = [
+        cs(50),
+        cs(150),
+        cs(250),
+        cs(350),
+        cs(450),
+        cs(550),
+        cs(650),
+    ];
+    let expected =
+        times.map(|time| sample_at(&mut timeline, &mut world, time));
+    for index in [6, 5, 4, 3, 2, 1, 0, 4, 2, 6, 1, 5, 3] {
+        assert_eq!(
+            sample_at(&mut timeline, &mut world, times[index]),
+            expected[index],
+            "seek to {:?}",
+            times[index],
+        );
+    }
+    sample_at(&mut timeline, &mut world, cs(250));
+    sample_at(&mut timeline, &mut world, cs(260));
+    assert_eq!(timeline.queued_len(), 0, "a hold needs no writes");
+}
 
 /// `translation.x` then a chained (non-overlapping) whole
 /// `translation`. The second action bakes its start from the composed

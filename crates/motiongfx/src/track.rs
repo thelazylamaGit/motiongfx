@@ -497,6 +497,7 @@ impl TrackFragment {
                 cut_progress: Box::new([]),
                 bake_order: Box::new([]),
                 clip_index: ClipIndex::default(),
+                alias_groups: Box::new([]),
                 returns,
                 #[cfg(feature = "diagnostics")]
                 conflicts,
@@ -598,6 +599,7 @@ impl TrackFragment {
 
         Track {
             field_lookups: field_lookups.into_boxed_slice(),
+            alias_groups: alias_groups(&sequence_spans),
             sequence_spans: sequence_spans.into_boxed_slice(),
             clip_arena,
             cut_progress,
@@ -832,6 +834,40 @@ fn conflict_group(key: &ActionKey) -> (UntypedSubjectId, TypeId) {
     (*key.subject_id(), key.field().source_id())
 }
 
+/// A parent write can overwrite a child's held value, and vice versa.
+/// Group related sequences once so sampling can restore the whole set
+/// without searching field paths on every frame.
+fn alias_groups(
+    sequences: &[(ActionKey, Span)],
+) -> Box<[Box<[usize]>]> {
+    let mut order = (0..sequences.len()).collect::<Vec<_>>();
+    order.sort_unstable_by_key(|&i| {
+        let key = &sequences[i].0;
+        (conflict_group(key), key.field().field_path())
+    });
+    let mut groups = Vec::new();
+    let mut remaining = order.as_slice();
+    while let Some((&first, rest)) = remaining.split_first() {
+        let root = &sequences[first].0;
+        let children = rest
+            .iter()
+            .take_while(|&&i| {
+                let key = &sequences[i].0;
+                conflict_group(key) == conflict_group(root)
+                    && paths_alias(
+                        root.field().field_path(),
+                        key.field().field_path(),
+                    )
+            })
+            .count();
+        if children != 0 {
+            groups.push(remaining[..=children].into());
+        }
+        remaining = &rest[children..];
+    }
+    groups.into_boxed_slice()
+}
+
 /// Drops any clip that a later-authored action on an aliasing field
 /// path of the same subject overlaps in time. The later action wins
 /// the whole clip, not just the overlapped span.
@@ -1009,6 +1045,10 @@ pub struct Track {
     /// The clips as intervals, to find the sequences a frame touches.
     clip_index: ClipIndex,
 
+    /// Connected sets of ancestor/descendant fields of one subject.
+    /// Only genuine aliases are stored; independent fields need no work.
+    alias_groups: Box<[Box<[usize]>]>,
+
     /// Where each return goes; see [`TrackFragment::with_back`].
     returns: Returns,
 
@@ -1063,6 +1103,11 @@ impl Track {
     #[inline]
     pub fn sequences_spans(&self) -> &[(ActionKey, Span)] {
         &self.sequence_spans
+    }
+
+    /// Sequences that must be restored together when any member writes.
+    pub(crate) fn alias_groups(&self) -> &[Box<[usize]>] {
+        &self.alias_groups
     }
 
     /// The sequences animating `subject` through any field of the
