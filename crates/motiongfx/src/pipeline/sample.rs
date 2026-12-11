@@ -3,8 +3,8 @@ use field_path::lens::Lens;
 
 use crate::ThreadSafe;
 use crate::action::{
-    ActionId, ActionTable, EaseStorage, InterpStorage, SampleMode,
-    Segment,
+    ActionId, ActionTable, EaseStorage, InterpStorage, PreparedPath,
+    SampleMode, Segment,
 };
 use crate::spring::SpringStorage;
 use crate::subject::SubjectId;
@@ -16,71 +16,96 @@ use crate::world::SubjectSource;
 pub(crate) type Sampler<W> =
     Box<dyn Fn(&mut W, SampleMode) + Send + Sync>;
 
-/// How an action moves along its segment: its interpolation, shaped by
-/// its ease or spring.
-pub(crate) struct Curve<T> {
-    interp: InterpStorage<T>,
+/// How far along its path an action is at each point of its clip: its
+/// ease or spring, or neither for linear progress.
+#[derive(Clone, Copy)]
+pub(crate) struct Timing {
     ease: Option<EaseStorage>,
     spring: Option<SpringStorage>,
 }
 
-// By hand: deriving would require `T: Clone`, but only function pointers
-// and a spring curve are copied.
-impl<T> Clone for Curve<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<T> Copy for Curve<T> {}
-
-impl<T> Curve<T> {
-    /// `id`'s curve, or `None` if it has no interpolation: sampling such
-    /// an action writes nothing, so it only ever shows its end.
+impl Timing {
+    /// Action `id`'s timing.
     pub(crate) fn of(
         action_table: &ActionTable,
         id: ActionId,
-    ) -> Option<Self>
-    where
-        T: ThreadSafe,
-    {
-        let table = action_table.table();
-        Some(Self {
-            interp: *table.get::<InterpStorage<T>>(&id)?,
+    ) -> Self {
+        Self {
             ease: action_table.ease(&id).copied(),
-            spring: table.get::<SpringStorage>(&id).copied(),
-        })
+            spring: action_table
+                .table()
+                .get::<SpringStorage>(&id)
+                .copied(),
+        }
     }
 
-    /// The value `progress` of the way along `segment`.
-    pub(crate) fn value_at(
-        &self,
-        segment: &Segment<T>,
-        progress: f32,
-    ) -> T {
-        let t = if let Some(spring) = &self.spring {
-            spring
-                .0
-                .sample(core::time::Duration::from_secs_f64(
-                    f64::from(progress)
-                        * spring.0.duration().as_secs_f64(),
-                ))
-                .position as f32
+    /// How far along its path the action is `progress` of the way
+    /// through its clip. A spring can overshoot past 1 or dip below 0.
+    #[inline]
+    fn at(&self, progress: f32) -> f32 {
+        if let Some(spring) = &self.spring {
+            spring.position_at(progress)
         } else {
             match &self.ease {
                 Some(ease) => ease.0(progress),
                 None => progress,
             }
-        };
+        }
+    }
+}
 
-        self.interp.0(&segment.start, &segment.end, t)
+/// The path an action's values follow from its start to its end.
+pub(crate) trait Interp<T> {
+    /// The value `t` of the way along `segment`.
+    fn at(&self, segment: &Segment<T>, t: f32) -> T;
+}
+
+impl<T> Interp<T> for InterpStorage<T> {
+    #[inline]
+    fn at(&self, segment: &Segment<T>, t: f32) -> T {
+        self.0(&segment.start, &segment.end, t)
+    }
+}
+
+/// Prepared from the segment it samples when the action baked.
+impl<T> Interp<T> for PreparedPath<T> {
+    #[inline]
+    fn at(&self, _: &Segment<T>, t: f32) -> T {
+        self(t)
+    }
+}
+
+/// How an action moves along its segment: its path, shaped by its
+/// timing.
+pub(crate) struct Curve<P> {
+    path: P,
+    timing: Timing,
+}
+
+impl<P> Curve<P> {
+    pub(crate) fn new(path: P, timing: Timing) -> Self {
+        Self { path, timing }
+    }
+
+    /// The value `progress` of the way through the clip of `segment`.
+    #[inline]
+    pub(crate) fn value_at<T>(
+        &self,
+        segment: &Segment<T>,
+        progress: f32,
+    ) -> T
+    where
+        P: Interp<T>,
+    {
+        self.path.at(segment, self.timing.at(progress))
     }
 }
 
 /// The sampler that writes `segment` along `curve` into `subject`'s
 /// field through `lens`.
-pub(crate) fn sampler<W, I, S, T>(
+pub(crate) fn sampler<W, I, S, T, P>(
     segment: Segment<T>,
-    curve: Curve<T>,
+    curve: Curve<P>,
     lens: Lens<S, T>,
     subject: I,
 ) -> Sampler<W>
@@ -89,6 +114,7 @@ where
     I: SubjectId,
     S: 'static,
     T: Clone + ThreadSafe,
+    P: Interp<T> + ThreadSafe,
 {
     Box::new(move |world: &mut W, mode: SampleMode| {
         // Start and end are copied out: the sampler runs every frame.
@@ -106,9 +132,9 @@ where
 /// [`sampler`] for an entrance that jumps to its start when it plays:
 /// before then, the field shows the value earlier clips left, which is
 /// the entrance's end.
-pub(crate) fn entrance_sampler<W, I, S, T>(
+pub(crate) fn entrance_sampler<W, I, S, T, P>(
     segment: Segment<T>,
-    curve: Curve<T>,
+    curve: Curve<P>,
     lens: Lens<S, T>,
     subject: I,
 ) -> Sampler<W>
@@ -117,6 +143,7 @@ where
     I: SubjectId,
     S: 'static,
     T: Clone + ThreadSafe,
+    P: Interp<T> + ThreadSafe,
 {
     Box::new(move |world: &mut W, mode: SampleMode| {
         let target = match mode {
@@ -171,8 +198,10 @@ mod tests {
             Some(ease) => builder.with_ease(ease).id(),
             None => builder.id(),
         };
-        let curve = Curve::of(&action_table, id)
-            .expect("the action has an interpolation");
+        let curve = Curve::new(
+            InterpStorage(<f32 as Interpolation<()>>::interp),
+            Timing::of(&action_table, id),
+        );
         let lens = lens_registry
             .get::<f32, f32>(&field)
             .expect("the field is registered");

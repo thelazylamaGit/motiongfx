@@ -1,12 +1,14 @@
 use field_path::field::UntypedField;
+use field_path::lens::Lens;
 use typarena::type_table::TypeTable;
 
 use crate::ThreadSafe;
 use crate::action::{
-    ActionId, ActionTable, Segment, UntypedSubjectId,
+    ActionId, ActionTable, InterpStorage, PrepareStorage, Segment,
+    UntypedSubjectId,
 };
 use crate::pipeline::sample::{
-    Curve, Sampler, entrance_sampler, sampler,
+    Curve, Interp, Sampler, Timing, entrance_sampler, sampler,
 };
 use crate::registry::LensRegistry;
 use crate::subject::SubjectId;
@@ -78,7 +80,8 @@ pub(crate) struct BakeClipCtx<'a, W> {
 /// where its interrupting clip starts.
 ///
 /// `None` if the clip has nothing to write: its subject, lens, source or
-/// target is missing, or its action has no interpolation.
+/// target is missing, or its action has no interpolation, fixed or
+/// prepared.
 pub(crate) fn bake_clip<W, I, S, T>(
     ctx: BakeClipCtx<'_, W>,
 ) -> Option<Sampler<W>>
@@ -128,12 +131,6 @@ where
             ctx.holding.binary_search(&ctx.action_id).is_err(),
         ),
     };
-    let curve = Curve::of(ctx.action_table, ctx.action_id);
-    *lens.get_mut(source) = match (ctx.cut, curve) {
-        (Some(kept), Some(curve)) => curve.value_at(&segment, kept),
-        // An action without a curve only ever shows its end.
-        _ => segment.end.clone(),
-    };
     // A later return goes back to this clip's end: the sampler takes the
     // segment, so the scratch keeps its own copy of the end.
     if ctx
@@ -143,12 +140,78 @@ where
         kept.ends.insert(ctx.action_id, segment.end.clone());
     }
 
-    let curve = curve?;
-    Some(if jumps {
-        entrance_sampler(segment, curve, lens, subject_id)
-    } else {
-        sampler(segment, curve, lens, subject_id)
-    })
+    let clip = Clip {
+        segment,
+        cut: ctx.cut,
+        jumps,
+        lens,
+        subject: subject_id,
+    };
+    let table = ctx.action_table.table();
+    // Interpolation functions are checked first, so actions with one
+    // look up nothing new.
+    if let Some(&interp) =
+        table.get::<InterpStorage<T>>(&ctx.action_id)
+    {
+        let timing = Timing::of(ctx.action_table, ctx.action_id);
+        return Some(clip.finish(source, Curve::new(interp, timing)));
+    }
+    if let Some(prepare) =
+        table.get::<PrepareStorage<T>>(&ctx.action_id)
+    {
+        let path = prepare.0(&clip.segment.start, &clip.segment.end);
+        let timing = Timing::of(ctx.action_table, ctx.action_id);
+        return Some(clip.finish(source, Curve::new(path, timing)));
+    }
+    // An action without interpolation only ever shows its end.
+    *lens.get_mut(source) = clip.segment.end;
+    None
+}
+
+/// A baked clip, waiting for its curve.
+struct Clip<S, T, I> {
+    segment: Segment<T>,
+    /// The fraction of its clip the action keeps if an interrupting
+    /// clip cut it.
+    cut: Option<f32>,
+    /// Whether it is an entrance that jumps to its start when it plays.
+    jumps: bool,
+    lens: Lens<S, T>,
+    subject: I,
+}
+
+impl<S, T, I> Clip<S, T, I>
+where
+    S: 'static,
+    T: Clone + ThreadSafe,
+    I: SubjectId,
+{
+    /// Leaves `source` where the clip ends, or where it was cut, and
+    /// returns the sampler that writes it along `curve`.
+    fn finish<W, P>(
+        self,
+        source: &mut S,
+        curve: Curve<P>,
+    ) -> Sampler<W>
+    where
+        W: SubjectSource<I, S>,
+        P: Interp<T> + ThreadSafe,
+    {
+        *self.lens.get_mut(source) = match self.cut {
+            Some(kept) => curve.value_at(&self.segment, kept),
+            None => self.segment.end.clone(),
+        };
+        if self.jumps {
+            entrance_sampler(
+                self.segment,
+                curve,
+                self.lens,
+                self.subject,
+            )
+        } else {
+            sampler(self.segment, curve, self.lens, self.subject)
+        }
+    }
 }
 
 /// The end of action `id` from `start`: its closure's result, or its

@@ -141,6 +141,20 @@ impl<T> Clone for InterpStorage<T> {
 }
 impl<T> Copy for InterpStorage<T> {}
 
+/// A path through one action's values from its start to its end:
+/// called with the eased or sprung progress, like an [`InterpFn`].
+pub(crate) type PreparedPath<T> = Box<dyn Fn(f32) -> T + Send + Sync>;
+
+/// Prepares an action's [`PreparedPath`] from its start and end when it
+/// bakes; see
+/// [`ActionBuilder::with_prepared_interp`](table::ActionBuilder::with_prepared_interp).
+pub(crate) type PrepareFn<T> =
+    dyn Fn(&T, &T) -> PreparedPath<T> + Send + Sync;
+
+/// A storage value for a [`PrepareFn`], inserted alongside
+/// [`ActionStorage`] instead of an [`InterpStorage`].
+pub(crate) struct PrepareStorage<T>(pub Box<PrepareFn<T>>);
+
 /// A storage value for a custom [`EaseFn`].
 ///
 /// This can be optionally inserted alongside [`ActionStorage`]

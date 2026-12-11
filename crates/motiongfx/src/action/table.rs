@@ -2,6 +2,7 @@ use core::any::TypeId;
 use core::marker::PhantomData;
 use core::time::Duration;
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use field_path::field::UntypedField;
@@ -15,8 +16,8 @@ use super::id_registry::{
 };
 use super::{
     Action, ActionClip, ActionKey, ActionStorage, EaseStorage,
-    FixedStart, FixedTarget, InterpFn, InterpStorage,
-    UntypedSubjectId,
+    FixedStart, FixedTarget, InterpFn, InterpStorage, PrepareStorage,
+    PreparedPath, UntypedSubjectId,
 };
 use crate::ThreadSafe;
 use crate::resources::Resources;
@@ -293,6 +294,71 @@ where
         interp: InterpFn<T>,
     ) -> InterpActionBuilder<'w, T> {
         self.table.insert(self.id, InterpStorage(interp));
+        InterpActionBuilder { inner: self }
+    }
+
+    /// Set the interpolation to a path prepared from the action's start
+    /// and end when it bakes, for a path that depends on both and is
+    /// costly to work out per sample, such as a zoom's arc. `prepare`
+    /// runs once per bake; its path is then called with the eased or
+    /// sprung progress, as [`with_interp`](Self::with_interp)'s function
+    /// would be, and should pass through the start at 0 and the end at 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use motiongfx::prelude::*;
+    ///
+    /// #[derive(Clone, Default)]
+    /// struct Point {
+    ///     x: f32,
+    /// }
+    /// struct World(Point);
+    /// impl SubjectSource<u32, Point> for World {
+    ///     fn get_source(&self, _: u32) -> Option<&Point> {
+    ///         Some(&self.0)
+    ///     }
+    ///     fn apply_source<R>(
+    ///         &mut self,
+    ///         _: u32,
+    ///         f: impl FnOnce(&mut Point) -> R,
+    ///     ) -> Option<R> {
+    ///         Some(f(&mut self.0))
+    ///     }
+    /// }
+    ///
+    /// let mut registry = Registry::new();
+    /// let mut b = registry.create_builder::<World>();
+    /// // Geometric rather than linear: halfway from 1 to 100 is 10.
+    /// let grow = b
+    ///     .act_builder(0, path!(Point.x), |_| 100.0)
+    ///     .with_prepared_interp(|&start: &f32, &end: &f32| {
+    ///         let ratio = end / start;
+    ///         move |t: f32| start * ratio.powf(t)
+    ///     })
+    ///     .play(s(1));
+    /// let mut timeline = b.compile(grow.compile());
+    ///
+    /// let mut world = World(Point { x: 1.0 });
+    /// timeline.bake_actions(&registry, &world);
+    /// timeline.set_target_time(ms(500));
+    /// timeline.queue_actions();
+    /// timeline.sample_queued_actions(&mut world);
+    /// assert!((world.0.x - 10.0).abs() < 1e-4);
+    /// ```
+    pub fn with_prepared_interp<P, F>(
+        self,
+        prepare: P,
+    ) -> InterpActionBuilder<'w, T>
+    where
+        P: Fn(&T, &T) -> F + Send + Sync + 'static,
+        F: Fn(f32) -> T + Send + Sync + 'static,
+    {
+        let prepare = move |start: &T, end: &T| -> PreparedPath<T> {
+            Box::new(prepare(start, end))
+        };
+        self.table
+            .insert(self.id, PrepareStorage(Box::new(prepare)));
         InterpActionBuilder { inner: self }
     }
 }

@@ -1,6 +1,11 @@
 //! Shared `World`/`Transform` fixture for integration tests: a single
 //! `CUBE` subject with a lerp-able `Vec3` translation.
 
+#![allow(
+    dead_code,
+    reason = "each test crate uses its own part of the fixture"
+)]
+
 use std::collections::HashMap;
 use std::time::Duration;
 
