@@ -25,7 +25,7 @@ use sequences::Sequences;
 /// Identifies a [cue](TrackFragment::cue): a point in time that the
 /// combinators shift along with the clips around it. Core gives it no
 /// meaning; whoever creates cues chooses the IDs and maps them to their
-/// own data (the authoring layer uses them for markers and events).
+/// own data, such as named markers or timed events.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord,
 )]

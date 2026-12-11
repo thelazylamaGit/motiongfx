@@ -81,7 +81,7 @@ assert!((world.0[0] - 5.0).abs() < f32::EPSILON);
 
 ## Analytical springs
 
-Springs are core actions, independent of authoring/rendering. Use
+Springs are ordinary core actions, so any integration can use them. Use
 `TimelineBuilder::spring` or `ActionBuilder::with_spring`:
 
 ```rust
@@ -112,11 +112,13 @@ Springs reserve their full settling duration in ordinary
 track ordering. Existing overlap/conflict rules apply equally to springs and
 other actions, including `TrackFragment::interrupting`, which cuts a running
 clip at the interrupter's start (see
-[interruption](../../docs/interruption.md)).
+[interruption](../../docs/interruption.md)). A cut spring hands on its
+position but not its velocity: the interrupter starts its own curve from
+the beginning.
 `SpringValue<M>` opts continuous values into overshooting interpolation; scalars
 are built in and geometry integrations opt in suitable types.
 See [spring contracts and limitations](../../docs/springs.md), including normalized
-rest units, fixed settings, and unsupported interruptions/live velocity.
+rest units and fixed settings.
 
 ## Creating your first animation
 
