@@ -168,14 +168,19 @@ when the earlier return was dropped and never baked.
 - `Animation::back()` (`#[track_caller]`, so errors point at the user's
   line), `Animation::wait(d)`. Normalisation: `Interrupt(x).back()` becomes
   `Interrupt(x.back())`.
-- `Step` gains a provided method, `lower_back(&self, context, timing) ->
-  Option<(PropertyKey, TrackFragment)>`, returning `None` by default (sounds,
-  bindings). Property, signal and text-selection steps implement it with
-  `back_builder` and their property's interpolation.
-- Lowering `Back`: lower the inner animation; walk its steps, keeping one
-  return per distinct property key (a `chain` of two changes to `x` returns
-  `x` once); combine the returns with `all` and attach them with
-  `with_back`.
+- Steps don't know about returns. The lowering helpers every step calls
+  (`lower_change`, `lower_prepared_change`) record, while a `Back` is being
+  lowered, how to return the property they change: `back_builder` with the
+  property's interpolation, or the same prepared path. A change outside a
+  `.back()` pays one `Option` check. `lower_prepared_change_with_return`
+  takes a separate return path, for a chart follow, which retraces instead.
+  (Until 2026-12-13 `Step` had `back_key` and `lower_back`, which every
+  step implemented by repeating its `lower` with `back_builder`.)
+- Lowering `Back`: lower the inner animation, collecting its recorded
+  returns (a nested `.back()` passes its own on to the outer one); keep
+  one return per distinct property key (a `chain` of two changes to `x`
+  returns `x` once) and none for a part whose whole returns; combine them
+  with `all` and attach them with `with_back`.
 
 ## Sorting example after this
 
