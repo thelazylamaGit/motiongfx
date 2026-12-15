@@ -203,3 +203,46 @@ fn a_cut_prepared_clip_hands_over_the_value_it_reached() {
         &[(0.5, 2f32.sqrt()), (2.0, 11.0), (3.5, 20.0), (1.0, 2.0)],
     );
 }
+
+#[test]
+fn a_prepared_paths_ends_are_read_when_sampled() {
+    // A value its caller only knows after baking, such as a box measured
+    // by sampling the baked timeline.
+    let later = Arc::new(Mutex::new(0.0f32));
+    let read = |later: &Arc<Mutex<f32>>| {
+        let later = Arc::clone(later);
+        move || *later.lock().expect("lock poisoned")
+    };
+    let (_, mut timeline, mut world) = bake(1.0, |b| {
+        // Jump to the later value at once, hold it for a second, then
+        // move from it to 0.
+        let hold_at = read(&later);
+        let hold = to_x(b, 0.0)
+            .with_prepared_interp(move |_: &f32, _: &f32| {
+                let hold_at = hold_at.clone();
+                move |_: f32| hold_at()
+            })
+            .play(Duration::ZERO);
+        let from = read(&later);
+        let leave = to_x(b, 0.0)
+            .with_prepared_interp(move |_: &f32, &end: &f32| {
+                let from = from.clone();
+                move |t: f32| from() + (end - from()) * t
+            })
+            .play(s(1));
+        [hold, delay(s(1), leave)].ord_all()
+    });
+    *later.lock().expect("lock poisoned") = 40.0;
+
+    check(
+        &mut timeline,
+        &mut world,
+        &[
+            (0.5, 40.0),
+            (1.5, 20.0),
+            (2.0, 0.0),
+            (0.5, 40.0),
+            (1.0, 40.0),
+        ],
+    );
+}

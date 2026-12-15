@@ -54,6 +54,23 @@ Each bake prepares each clip's path once, from that clip's segment:
   cut and leaves the value it reached for the interrupter;
 - rebaking (a new world) prepares again.
 
+### Ends read when sampled
+
+Before and after its clip, a field shows the clip's start or end. For an
+`InterpFn` action these are the baked segment's values. A prepared action
+takes them from its path instead, `path(0)` and `path(1)`, read when
+sampled (added 2026-12-15). A path already passes through its ends, so
+this changes no value a well-formed path gives. It lets a path read values
+known only after baking, through a cell its caller fills later: Scenery
+measures a layout transition's boxes by sampling the baked timeline, then
+fills the cells its paths read. The core test is
+`a_prepared_paths_ends_are_read_when_sampled`.
+
+The rule a path keeps is unchanged: it starts at the value before it. A
+jump (Scenery's transition moving a box back to where it was) is its own
+zero-length change, as `set` then `to` is anywhere else, so seeking back
+past it restores the value before.
+
 ## Storage and cost
 
 A prepared action stores a boxed `Fn(&T, &T) -> Box<dyn Fn(f32) -> T>` in
@@ -68,3 +85,7 @@ circles; compile, forward sampling, backward seeks): within 0.05% of the
 previous instruction counts. The remainder is one call per sprung sample:
 spring sampling moved into `SpringStorage::position_at`, kept out of line
 so samplers inline only the eased path.
+
+Reading the ends from the path, measured the same way: within 0.06% in
+every case, up and down (one codegen unit's layout); actions with an
+`InterpFn` keep the baked values' clone and compile as before.

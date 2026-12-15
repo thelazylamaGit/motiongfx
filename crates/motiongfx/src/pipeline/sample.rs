@@ -58,6 +58,24 @@ impl Timing {
 pub(crate) trait Interp<T> {
     /// The value `t` of the way along `segment`.
     fn at(&self, segment: &Segment<T>, t: f32) -> T;
+
+    /// The value before the clip plays: the segment's baked start.
+    #[inline]
+    fn start(&self, segment: &Segment<T>) -> T
+    where
+        T: Clone,
+    {
+        segment.start.clone()
+    }
+
+    /// The value after the clip plays: the segment's baked end.
+    #[inline]
+    fn end(&self, segment: &Segment<T>) -> T
+    where
+        T: Clone,
+    {
+        segment.end.clone()
+    }
 }
 
 impl<T> Interp<T> for InterpStorage<T> {
@@ -67,11 +85,21 @@ impl<T> Interp<T> for InterpStorage<T> {
     }
 }
 
-/// Prepared from the segment it samples when the action baked.
+/// Prepared from the segment it samples when the action baked. Its ends
+/// are the path's own, read when sampled, so a path may resolve values
+/// that are only known after baking.
 impl<T> Interp<T> for PreparedPath<T> {
     #[inline]
     fn at(&self, _: &Segment<T>, t: f32) -> T {
         self(t)
+    }
+
+    fn start(&self, _: &Segment<T>) -> T {
+        self(0.0)
+    }
+
+    fn end(&self, _: &Segment<T>) -> T {
+        self(1.0)
     }
 }
 
@@ -119,8 +147,8 @@ where
     Box::new(move |world: &mut W, mode: SampleMode| {
         // Start and end are copied out: the sampler runs every frame.
         let target = match mode {
-            SampleMode::Start => segment.start.clone(),
-            SampleMode::End => segment.end.clone(),
+            SampleMode::Start => curve.path.start(&segment),
+            SampleMode::End => curve.path.end(&segment),
             SampleMode::Interp(t) => curve.value_at(&segment, t),
         };
         world.apply_source(subject, |source| {
@@ -148,7 +176,7 @@ where
     Box::new(move |world: &mut W, mode: SampleMode| {
         let target = match mode {
             SampleMode::Start | SampleMode::End => {
-                segment.end.clone()
+                curve.path.end(&segment)
             }
             SampleMode::Interp(t) => curve.value_at(&segment, t),
         };

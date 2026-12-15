@@ -303,6 +303,9 @@ where
     /// runs once per bake; its path is then called with the eased or
     /// sprung progress, as [`with_interp`](Self::with_interp)'s function
     /// would be, and should pass through the start at 0 and the end at 1.
+    /// Before and after the clip, the field takes the path's values at 0
+    /// and 1, read when sampled, so a path may read values its caller
+    /// only knows after baking.
     ///
     /// # Examples
     ///
