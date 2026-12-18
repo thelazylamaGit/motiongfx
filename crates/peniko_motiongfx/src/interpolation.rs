@@ -11,6 +11,8 @@ use crate::Peniko;
 impl motiongfx::spring::SpringValue<Peniko> for Point {}
 impl motiongfx::spring::SpringValue<Peniko> for Vec2 {}
 impl motiongfx::spring::SpringValue<Peniko> for Size {}
+// Radii that overshoot below zero are for the shape drawing them to clamp.
+impl motiongfx::spring::SpringValue<Peniko> for RoundedRectRadii {}
 
 /// Linearly interpolates between two `f64` values.
 #[inline]
@@ -132,15 +134,23 @@ impl Interpolation<Peniko> for RoundedRect {
     #[inline]
     fn interp(a: &Self, b: &Self, t: f32) -> Self {
         let rect = Rect::interp(&a.rect(), &b.rect(), t);
-        let ra = a.radii();
-        let rb = b.radii();
-        let radii = RoundedRectRadii::new(
-            lerp_f64(ra.top_left, rb.top_left, t),
-            lerp_f64(ra.top_right, rb.top_right, t),
-            lerp_f64(ra.bottom_right, rb.bottom_right, t),
-            lerp_f64(ra.bottom_left, rb.bottom_left, t),
-        );
+        let radii =
+            RoundedRectRadii::interp(&a.radii(), &b.radii(), t);
         RoundedRect::from_rect(rect, radii)
+    }
+}
+
+impl Interpolation<Peniko> for RoundedRectRadii {
+    /// Linearly interpolates each of the four corner radii
+    /// independently.
+    #[inline]
+    fn interp(a: &Self, b: &Self, t: f32) -> Self {
+        RoundedRectRadii::new(
+            lerp_f64(a.top_left, b.top_left, t),
+            lerp_f64(a.top_right, b.top_right, t),
+            lerp_f64(a.bottom_right, b.bottom_right, t),
+            lerp_f64(a.bottom_left, b.bottom_left, t),
+        )
     }
 }
 
