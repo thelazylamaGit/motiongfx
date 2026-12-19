@@ -26,6 +26,42 @@ use crate::world::SubjectSource;
 /// One track's samplers, per clip in its clip arena.
 type TrackSamplers<W> = Box<[Option<Sampler<W>>]>;
 
+/// Everything shared by clips baked against the same snapshot.
+struct BakePass<'a, W> {
+    registry: &'a Registry,
+    world: &'a W,
+    actions: &'a ActionTable,
+    track: &'a Track,
+    holding: &'a [ActionId],
+    scratch: BakeScratch,
+}
+
+impl<W: 'static> BakePass<'_, W> {
+    fn clip(
+        &mut self,
+        key: ActionKey,
+        action_id: ActionId,
+        cut: Option<f32>,
+    ) -> Option<Sampler<W>> {
+        self.registry.pipeline.bake_clip(
+            &PipelineKey::from_action_key::<W>(key),
+            BakeClipCtx {
+                world: self.world,
+                subject: *key.subject_id(),
+                field: *key.field(),
+                action_id,
+                cut,
+                returns: Some(self.track.returns())
+                    .filter(|r| !r.is_empty()),
+                holding: self.holding,
+                scratch: &mut self.scratch,
+                action_table: self.actions,
+                lens_registry: &self.registry.lens,
+            },
+        )
+    }
+}
+
 pub struct Timeline<W> {
     action_table: ActionTable,
     /// Track length is guaranteed to be at least 1 by construction.
@@ -283,6 +319,20 @@ impl<W: 'static> Timeline<W> {
         registry: &Registry,
         subject_world: &W,
     ) {
+        self.bake_actions_where(registry, subject_world, |_| true);
+    }
+
+    /// Bake only fields accepted by `include`, leaving other sequences
+    /// inactive until [`Self::bake_sequence`] supplies their starting state.
+    ///
+    /// Defer only independent fields. Aliasing paths and returns that share
+    /// a base must be baked together. Calling this replaces previous samplers.
+    pub fn bake_actions_where(
+        &mut self,
+        registry: &Registry,
+        subject_world: &W,
+        include: impl Fn(&ActionKey) -> bool,
+    ) {
         self.holds = holds(&self.tracks, &self.action_table);
         self.write_holds = !self.holds.is_empty();
         // The holding entrances' actions, for baking to tell them from
@@ -303,9 +353,14 @@ impl<W: 'static> Timeline<W> {
             .tracks
             .iter()
             .map(|track| {
-                let mut scratch = BakeScratch::default();
-                let returns = Some(track.returns())
-                    .filter(|returns| !returns.is_empty());
+                let mut pass = BakePass {
+                    registry,
+                    world: subject_world,
+                    actions: action_table,
+                    track,
+                    holding: &holding,
+                    scratch: BakeScratch::default(),
+                };
                 let mut samplers = Vec::new();
                 samplers
                     .resize_with(track.clip_arena().len(), || None);
@@ -316,25 +371,71 @@ impl<W: 'static> Timeline<W> {
                     else {
                         continue;
                     };
-                    samplers[index] = registry.pipeline.bake_clip(
-                        &PipelineKey::from_action_key::<W>(key),
-                        BakeClipCtx {
-                            world: subject_world,
-                            subject: *key.subject_id(),
-                            field: *key.field(),
-                            action_id: clip.id,
-                            cut,
-                            returns,
-                            holding: &holding,
-                            scratch: &mut scratch,
-                            action_table,
-                            lens_registry: &registry.lens,
-                        },
-                    );
+                    if !include(&key) {
+                        continue;
+                    }
+                    samplers[index] = pass.clip(key, clip.id, cut);
                 }
                 samplers.into_boxed_slice()
             })
             .collect();
+    }
+
+    /// Bake an independent sequence from the world's current value.
+    ///
+    /// After [`Self::bake_actions_where`], sample the inputs of a deferred
+    /// field at its first clip's start, then call this with the index in
+    /// [`Track::sequences_spans`]. Seeking before the first clip invokes
+    /// `restore` instead of writing a frozen copy of the inherited value.
+    /// A holding entrance still shows its explicit start.
+    ///
+    /// # Panics
+    ///
+    /// Panics for invalid indices or if the timeline has not been baked.
+    pub fn bake_sequence(
+        &mut self,
+        registry: &Registry,
+        subject_world: &W,
+        track_index: usize,
+        sequence: usize,
+        restore: impl Fn(&mut W) + ThreadSafe,
+    ) {
+        let track = &self.tracks[track_index];
+        let (key, span) = track.sequences_spans()[sequence];
+        let clips = track.clips(span);
+        let Some(first) = clips.first() else { return };
+        let holding = self
+            .holds
+            .binary_search(&(track_index as u32, sequence as u32))
+            .is_ok();
+        let mut pass = BakePass {
+            registry,
+            world: subject_world,
+            actions: &self.action_table,
+            track,
+            holding: if holding {
+                core::slice::from_ref(&first.id)
+            } else {
+                &[]
+            },
+            scratch: BakeScratch::default(),
+        };
+        let samplers = &mut self.samplers[track_index];
+        for (index, clip) in clips.iter().enumerate() {
+            samplers[span.offset + index] =
+                pass.clip(key, clip.id, track.cut(span, index));
+        }
+        if holding {
+            self.write_holds = true;
+        } else if (track_index != 0 || !first.start.is_zero())
+            && let Some(sample) = samplers[span.offset].take()
+        {
+            samplers[span.offset] =
+                Some(Box::new(move |world, mode| match mode {
+                    SampleMode::Start => restore(world),
+                    _ => sample(world, mode),
+                }));
+        }
     }
 
     /// Determines which actions are active at the current target time
@@ -1129,6 +1230,52 @@ mod tests {
 
     fn lerp(a: &f32, b: &f32, t: f32) -> f32 {
         *a + (*b - *a) * t
+    }
+
+    #[test]
+    fn a_deferred_sequence_inherits_at_its_start_and_releases_on_rewind()
+     {
+        let mut registry = Registry::new();
+        let mut builder = registry.create_builder::<World>();
+        let parent = builder
+            .act_builder(Id(0), path!(Point.x), |_| 10.0)
+            .with_interp(lerp)
+            .play(ms(100));
+        let child = builder
+            .act_builder(Id(1), path!(Point.x), |v| v + 4.0)
+            .with_interp(lerp)
+            .play(ms(100));
+        let mut timeline = builder.compile(
+            [parent, delay(ms(50), child)].ord_all().compile(),
+        );
+        let mut world = World(vec![Point::default(); 2]);
+        let uid = timeline.action_table().get_uid(&Id(1)).unwrap();
+        let index = timeline.tracks()[0]
+            .sequences_spans()
+            .iter()
+            .position(|(key, _)| key.subject_id().uid() == uid)
+            .unwrap();
+        timeline.bake_actions_where(&registry, &world, |key| {
+            key.subject_id().uid() != uid
+        });
+        timeline.set_target_time(ms(50)).queue_actions();
+        timeline.sample_queued_actions(&mut world);
+        assert_eq!(world.0[1].x, 0.0);
+        world.0[1].x = world.0[0].x;
+        timeline.bake_sequence(
+            &registry,
+            &world,
+            0,
+            index,
+            |world| world.0[1].x = -1.0,
+        );
+        for (time, value) in
+            [(100, 7.0), (150, 9.0), (0, -1.0), (50, 5.0)]
+        {
+            timeline.set_target_time(ms(time)).queue_actions();
+            timeline.sample_queued_actions(&mut world);
+            assert_eq!(world.0[1].x, value);
+        }
     }
 
     struct Rng(u64);
