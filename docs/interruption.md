@@ -2,7 +2,9 @@
 
 Status: phase 1 (same property, single changes and groups) implemented
 2026-11-16. Aliasing paths (phase 2) and spring velocity (phase 3) are
-designed below and not implemented.
+designed below; of phase 3, the response with an initial velocity is
+implemented (2026-12-23, `SpringCurve::moving`), and baking it into cut
+clips is not.
 
 ## Problem
 
@@ -208,10 +210,15 @@ wider clip, because its other components keep running. It needs:
 Phase 1 cuts springs by value: smooth in position, with a jump in speed.
 Keeping velocity needs:
 
-- **Initial velocity in the response.** `SpringCurve` starts at rest. The
-  closed forms extend to an initial velocity, which changes the settle
-  duration, so the curve is prepared per action while baking (it is already
-  stored per action).
+- **Initial velocity in the response** (done 2026-12-23).
+  `SpringCurve::moving(offset, velocity, rest_delta, rest_speed)` gives a
+  `MovingSpring`: the response from rest scaled by the offset plus the
+  response to a unit push scaled by the velocity, in closed form for each
+  damping regime, settling where its energy falls within the tolerances,
+  which are in the caller's units. Scenery's UI springs scrolled edges
+  back with it. Left: preparing a cut spring's curve with it while baking
+  (it is already stored per action), the velocity normalised by the new
+  clip's distance as below, and its tests in core and authoring.
 - **Scalar properties only.** A spring drives one 0-to-1 progress value
   between `start` and `end`. For a `Point` or `Color` the old velocity is
   usually not along the new start-to-end line, so one scalar cannot carry it.

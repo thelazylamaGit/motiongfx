@@ -1,14 +1,17 @@
-//! Analytical spring responses that start at rest and settle on a target.
+//! Analytical spring responses that settle on a target, from rest or let
+//! go moving.
 //!
 //! A spring is described by two independent settings: how fast it moves and
 //! how much it bounces. [`Spring::physical`] sets the speed with a stiffness
 //! and ends when the spring settles; [`Spring::timed`] sets the total time
 //! and solves for the speed. `prepare` validates the settings once and
 //! returns a copyable [`SpringCurve`] that samples any time, backward
-//! included. All times are seconds internally. Rest tolerances use
-//! normalized displacement and normalized displacement per second, so when
-//! a spring settles doesn't depend on how far it travels. This is not a live
-//! simulator.
+//! included; [`SpringCurve::moving`] lets one go away from its target and
+//! moving, as a value interrupted mid-motion. All times are seconds
+//! internally. A prepared curve's rest tolerances use normalized
+//! displacement and normalized displacement per second, so when it
+//! settles doesn't depend on how far it travels; a moving spring's are in
+//! its own units. This is not a live simulator.
 use core::{fmt, time::Duration};
 
 const MAX_SECONDS: f64 = 3600.0;
@@ -317,6 +320,110 @@ impl SpringCurve {
     }
 }
 
+/// A spring let go away from its target and moving, as a value that was
+/// moving is handed to it: copyable, allocation-free, and sampled at any
+/// time, backward included. From [`SpringCurve::moving`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MovingSpring {
+    response: Response,
+    offset: f64,
+    velocity: f64,
+    duration: Duration,
+}
+
+/// A moving spring's distance from its target and its velocity at one
+/// time, in the units it was let go in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpringState {
+    /// How far from the target; 0 on it.
+    pub offset: f64,
+    /// Units per second.
+    pub velocity: f64,
+}
+
+impl SpringCurve {
+    /// This spring let go `offset` away from its target, moving at
+    /// `velocity`, in any one unit (and that unit per second): what a
+    /// value moving when it is handed to the spring does, keeping its
+    /// speed. It has settled once it is within `rest_delta` of the target
+    /// and slower than `rest_speed`, and stays so.
+    ///
+    /// # Errors
+    ///
+    /// [`SpringError::InvalidParameter`] for an offset or velocity that
+    /// isn't finite, or a rest tolerance that isn't finite and positive;
+    /// [`SpringError::UnrepresentableTiming`] if it would take longer
+    /// than an hour to settle.
+    pub fn moving(
+        self,
+        offset: f64,
+        velocity: f64,
+        rest_delta: f64,
+        rest_speed: f64,
+    ) -> Result<MovingSpring, SpringError> {
+        if !offset.is_finite() || !velocity.is_finite() {
+            return Err(SpringError::InvalidParameter(
+                "offset or velocity (expected finite values)",
+            ));
+        }
+        positive(rest_delta, "rest delta")?;
+        positive(rest_speed, "rest speed")?;
+        let response = self.response;
+        let frequency = response.frequency;
+        // As in `prepare`: energy only falls, so within this bound both
+        // tolerances hold from then on.
+        let limit = (rest_delta * rest_delta)
+            .min((rest_speed / frequency) * (rest_speed / frequency));
+        let settled = |t: f64| {
+            let (offset, velocity) =
+                response.moving(t, offset, velocity);
+            offset * offset
+                + (velocity / frequency) * (velocity / frequency)
+                <= limit
+        };
+        let duration = if settled(0.0) {
+            Duration::ZERO
+        } else {
+            let seconds = first_time(settled, 1.0 / frequency)?;
+            Duration::try_from_secs_f64(seconds)
+                .map_err(|_| SpringError::UnrepresentableTiming)?
+        };
+        Ok(MovingSpring {
+            response,
+            offset,
+            velocity,
+            duration,
+        })
+    }
+}
+
+impl MovingSpring {
+    /// When it settles.
+    #[must_use]
+    pub fn duration(self) -> Duration {
+        self.duration
+    }
+
+    /// Where it is `time` after it was let go, at any time, backward
+    /// included. At the end the residual is snapped onto the target, with
+    /// zero velocity.
+    #[must_use]
+    pub fn sample(self, time: Duration) -> SpringState {
+        if time >= self.duration {
+            return SpringState {
+                offset: 0.0,
+                velocity: 0.0,
+            };
+        }
+        let (offset, velocity) = self.response.moving(
+            time.as_secs_f64(),
+            self.offset,
+            self.velocity,
+        );
+        SpringState { offset, velocity }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Response {
     frequency: f64,
@@ -380,6 +487,55 @@ impl Response {
             position: 1.0 - error,
             velocity,
         }
+    }
+}
+
+impl Response {
+    /// The offset from the target and velocity `t` seconds after being
+    /// let go `offset` away, moving at `velocity`: the response from rest
+    /// scaled by the offset, plus the response to a unit push scaled by
+    /// the velocity.
+    fn moving(
+        self,
+        t: f64,
+        offset: f64,
+        velocity: f64,
+    ) -> (f64, f64) {
+        let w = self.frequency;
+        // From rest: error `a`, its rate `da`; from a push: `b`, `db`.
+        let (a, da, b, db) = match self.regime {
+            Regime::Under { decay, angular } => {
+                let e = exp(-decay * t);
+                let (sin, cos) = (sin(angular * t), cos(angular * t));
+                let s = sin / angular;
+                (
+                    e * (cos + decay * s),
+                    -e * w * w * s,
+                    e * s,
+                    e * (cos - decay * s),
+                )
+            }
+            Regime::Critical => {
+                let e = exp(-w * t);
+                (
+                    e * (1.0 + w * t),
+                    -w * w * t * e,
+                    t * e,
+                    e * (1.0 - w * t),
+                )
+            }
+            Regime::Over { slow, fast } => {
+                let (x, y) = (exp(-slow * t), exp(-fast * t));
+                let span = fast - slow;
+                (
+                    (fast * x - slow * y) / span,
+                    slow * fast * (y - x) / span,
+                    (x - y) / span,
+                    (fast * y - slow * x) / span,
+                )
+            }
+        };
+        (offset * a + velocity * b, offset * da + velocity * db)
     }
 }
 

@@ -1,5 +1,7 @@
 use core::time::Duration;
-use motiongfx_interp::spring::{Spring, SpringCurve, presets};
+use motiongfx_interp::spring::{
+    Spring, SpringCurve, SpringError, presets,
+};
 fn time(seconds: f64) -> Duration {
     Duration::from_secs_f64(seconds)
 }
@@ -307,5 +309,94 @@ fn presets_swing_like_apples_and_settle_as_documented() {
             (duration.as_secs_f64() - settles).abs() < 0.01,
             "documented {settles}s, settles in {duration:?}"
         );
+    }
+}
+
+#[test]
+fn a_spring_let_go_moving_follows_the_oscillator_equation() {
+    for bounce in [0.7, 0.0, -0.375, 5e-7, -5e-7] {
+        let ratio = if bounce < 0.0 {
+            1.0 / (1.0 + bounce)
+        } else {
+            1.0 - bounce
+        };
+        let damping = 20.0 * ratio;
+        let curve =
+            Spring::physical(100.0).bounce(bounce).prepare().unwrap();
+        // Away from the target and moving either way, or only moving.
+        for (offset, velocity) in [
+            (30.0, 0.0),
+            (30.0, 400.0),
+            (-12.0, 900.0),
+            (0.0, -250.0),
+        ] {
+            let spring =
+                curve.moving(offset, velocity, 0.25, 4.0).unwrap();
+            let start = spring.sample(Duration::ZERO);
+            assert!((start.offset - offset).abs() < 1e-9);
+            assert!((start.velocity - velocity).abs() < 1e-9);
+            for t in [0.02, 0.1, 0.3] {
+                let h = 0.0001;
+                let a = spring.sample(time(t - h));
+                let b = spring.sample(time(t));
+                let c = spring.sample(time(t + h));
+                let derivative = (c.offset - a.offset) / (2.0 * h);
+                let acceleration =
+                    (c.offset - 2.0 * b.offset + a.offset) / (h * h);
+                assert!((derivative - b.velocity).abs() < 0.01);
+                assert!(
+                    (acceleration
+                        + damping * b.velocity
+                        + 100.0 * b.offset)
+                        .abs()
+                        < 0.1,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_spring_let_go_moving_settles_within_its_tolerances_and_stays() {
+    let curve = presets::SMOOTH.prepare().unwrap();
+    let spring = curve.moving(100.0, -2_000.0, 0.25, 4.0).unwrap();
+    let end = spring.duration().as_secs_f64();
+    assert!(end > 0.0 && end < 2.0, "{end}");
+    // Just before its end it is already within them.
+    let before = spring.sample(time(end * 0.999));
+    assert!(
+        before.offset.abs() <= 0.25 && before.velocity.abs() <= 4.0
+    );
+    let early = spring.sample(time(end * 0.5));
+    assert!(early.offset.abs() > 0.25 || early.velocity.abs() > 4.0);
+    let after = spring.sample(spring.duration());
+    assert_eq!((after.offset, after.velocity), (0.0, 0.0));
+    // Thrown hard, it settles later; at rest on the target, at once.
+    let harder = curve.moving(100.0, -8_000.0, 0.25, 4.0).unwrap();
+    assert!(harder.duration() > spring.duration());
+    let still = curve.moving(0.1, 1.0, 0.25, 4.0).unwrap();
+    assert_eq!(still.duration(), Duration::ZERO);
+    // From rest it is the prepared response, scaled.
+    let rest = curve.moving(1.0, 0.0, 0.001, 0.01).unwrap();
+    for t in [0.05, 0.2, 0.4] {
+        let scaled = 1.0 - rest.sample(time(t)).offset;
+        assert!(
+            (scaled - curve.sample(time(t)).position).abs() < 1e-12
+        );
+    }
+}
+
+#[test]
+fn a_spring_let_go_needs_finite_state_and_positive_tolerances() {
+    let curve = presets::SMOOTH.prepare().unwrap();
+    for (offset, velocity, delta, speed) in [
+        (f64::NAN, 0.0, 0.25, 4.0),
+        (1.0, f64::INFINITY, 0.25, 4.0),
+        (1.0, 0.0, 0.0, 4.0),
+        (1.0, 0.0, 0.25, -1.0),
+    ] {
+        let error =
+            curve.moving(offset, velocity, delta, speed).unwrap_err();
+        assert!(matches!(error, SpringError::InvalidParameter(_)));
     }
 }
