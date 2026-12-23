@@ -31,6 +31,19 @@ Families: `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`, `circ`,
 `back`, `elastic`. They follow the definitions from
 [easings.net](https://easings.net/).
 
+`css` holds CSS's easing functions, as
+[CSS Easing Functions Level 2](https://drafts.csswg.org/css-easing-2/)
+defines them: `CubicBezier`, with `ease`, `ease-in`, `ease-out`,
+`ease-in-out` and `linear` as presets, `Steps` and `linear()`. They have
+settings, so they are values rather than functions:
+
+```rust
+use motiongfx_interp::css::{CubicBezier, Jump, Steps};
+
+let p = CubicBezier::EASE.sample(0.25);
+let q = Steps::new(4, Jump::End).sample(0.6); // 0.5
+```
+
 ## Interpolation
 
 `Interpolation` blends two values of the same type by a progress
